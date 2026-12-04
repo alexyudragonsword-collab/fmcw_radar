@@ -78,11 +78,12 @@ entries:
     quote: "Figure 7-2 shows variations of noise figure and in-band P1dB parameters with respect to receiver gain programmed."
     note: "输入压缩点之二:带内,目标回波与 IF / ADC 饱和碰到的是它。读图值(±1 dB),在 rx_gain_db 占位的 40 dB 增益档;图上是一条直线,每 dB 增益降 1 dB(30 dB 时 -24,48 dB 时 -42 dBm),config 改了增益时按这个斜率折算(RadarConfig.p1db_inband)。"
   60g_sensing.rx_rapp_p:
-    value: 2.0
+    value: 1.618
     unit: ""
-    source: assumed
-    cite: "placeholder: the knee of a Rapp limiter (p = 2, a moderately soft knee); nothing read gives a receiver's AM/AM shape"
-    note: "占位:两个压缩点的膝部平滑度(link/compression.py)。p 越大越接近硬限幅:同一个 1 dB 点下,p = 1 / 2 / 3 时泄漏高出带外点 4 dB 的目标增益损失不同(cairn/frontend-sources.md)。"
+    source: derived
+    upstream: "spec_sources:rx60.rx_moody2023_rapp_p#p_free_gain"
+    cite: "spec_sources rx60.rx_moody2023_rapp_p (spec_sources#65, asked for by this library): a Rapp limiter fitted to the measured compression of a 60-75 GHz CMOS receiver -- J. Moody, S. Lepanowski, T. Forbes, 'A 67GHz 23mW Receiver Utilizing Complementary Current Reuse Techniques', OSTI 3022982, Fig. 7(b) (SSB conversion gain vs input RF power, 11 points read off the figure by spec_sources)"
+    note: "两个压缩点的膝部平滑度(link/compression.py),0.2.36 起不再是占位 2。公式:Rapp 的幅度形式 F(A) = A / (1 + (A/A_sat)^(2p))^(1/2p) 对那条曲线的全部读图点做最小二乘,1 dB 点钉在原文的 IP1dB −21.5 dBm,小信号增益一起拟合(spec_sources 的 p_free_gain;残差 rms 0.085 dB、最大 0.199 dB;把最小输入那一点当成没压缩的另一组给 1.544)。它不是本库那颗雷达芯片的曲线,是同类工艺整条接收机的:原文作者的报告写先压缩的是混频器的跨导级,在 IF 高通之前,对应本库被泄漏压缩的前级。第二级(IF)的膝部没有自己的出处,用同一个数。同一份表里另一条 22 nm 放大器的曲线给 0.898(更软),作范围的下端;两条都比原来的占位 2 软。"
   60g_sensing.lo_mult:
     value: 4
     unit: ""
