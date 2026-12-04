@@ -1,4 +1,4 @@
-# Vendored from spec_sources@98b1d1b33d091ccd3133775610ced59e8bf72c16: src/spec_sources/data/adpll60.yaml
+# Vendored from spec_sources@7340e8eab1b32c35023e19c82a7e49b6e3aa05ff: src/spec_sources/data/adpll60.yaml
 # Adapted-copy policy: see src/fmcw_radar/vendor/__init__.py
 # adpll60 —— 60 GHz 全数字锁相环（ADPLL）的测量值：TDC、带内相噪。
 #
