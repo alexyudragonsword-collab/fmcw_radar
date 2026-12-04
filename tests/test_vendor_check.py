@@ -18,7 +18,7 @@ sys.modules["vendor_check"] = vc
 _spec.loader.exec_module(vc)
 
 PINS = {"polar_tx": "48b7f41be483591cab219a66e62554a51a875b87", "array_tx": "e897c159e5fc5b2e26af6336cf9f6164461ff7f5",
-        "mmw60_trx": "ef0f00c50c508271abdf1423fde7062ba0a0b92d", "spec_sources": "98b1d1b33d091ccd3133775610ced59e8bf72c16"}
+        "mmw60_trx": "ef0f00c50c508271abdf1423fde7062ba0a0b92d", "spec_sources": "7340e8eab1b32c35023e19c82a7e49b6e3aa05ff"}
 PIN = PINS["polar_tx"]
 
 
