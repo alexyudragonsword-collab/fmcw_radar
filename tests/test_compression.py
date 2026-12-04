@@ -64,15 +64,20 @@ def _cell_and_floor(tm, cfg):
     return 10.0 * np.log10(cell), 10.0 * np.log10(floor)
 
 
-@pytest.mark.parametrize("ov, echo, noise", [({}, -10.65, -8.35), ({"frontend.rx_rapp_p": 1.0}, -5.89, -5.39),
-                                             ({"frontend.tx_power_dbm": 10.0, "leakage.isolation_db": 25.0}, -2.18, -2.06),
-                                             ({"frontend.tx_backoff_db": 8.0}, -1.49, -1.44)])
+@pytest.mark.parametrize("ov, echo, noise", [({}, -9.32, -7.60), ({"frontend.rx_rapp_p": 2.0}, -10.65, -8.35),
+                                             ({"frontend.rx_rapp_p": 1.0}, -5.89, -5.39),
+                                             ({"frontend.tx_power_dbm": 10.0, "leakage.isolation_db": 25.0}, -2.01, -1.93),
+                                             ({"frontend.tx_backoff_db": 8.0}, -1.47, -1.43)])
 def test_budget_and_time_engine_agree_on_what_the_leakage_does_to_the_echo(ov, echo, noise):
     """The sourced leakage at full power (-8 dBm at the receiver, 4 dB over
-    the out-of-band point) through the default receiver: the echo loses
-    10.7 dB and the thermal noise 8.4 dB of power, so the SNR 2.3 dB.  Backed
-    off 8 dB as the default now is (-16 dBm, 4 dB under the point): 1.5 and
-    1.4 dB, the SNR 0.05 dB.  The time engine, the
+    the out-of-band point) through the default receiver, whose knee is the
+    measured receiver's since 0.2.36 (Rapp p = 1.618): the echo loses 9.3 dB
+    and the thermal noise 7.6 dB of power, so the SNR 1.7 dB.  With the
+    placeholder knee it had until then (p = 2: a harder limiter) 10.7, 8.4
+    and 2.3 dB; with p = 1, 5.9, 5.4 and 0.5 dB.  Backed off 8 dB as the
+    default is (-16 dBm, 4 dB under the point): 1.5 and 1.4 dB, the SNR
+    0.04 dB -- under the point a softer knee takes a little *more*, it
+    starts earlier.  The time engine, the
     same frame with the stages on and off: the target's cell and the floor
     6.5-12 m out move by as much (the floor a little less: the ADC's
     quantisation comes after the stages)."""
@@ -97,13 +102,18 @@ def test_budget_and_time_engine_agree_on_what_the_leakage_does_to_the_echo(ov, e
 def test_the_front_stage_holds_the_leakage_down_and_the_echo_pays():
     """What 0.2.8 called a first-order high-pass that cannot cope (the leakage
     at the ADC's full scale, 78 % of the samples clipped) is, with the stage
-    ahead of the filter saturating, 5.2 dB less leakage and room at the ADC
-    -- and an echo 10.9 dB down.  The linear receiver keeps the old picture."""
+    ahead of the filter saturating, 4.6 dB less leakage and room at the ADC
+    -- and an echo 9.8 dB down.  (With the placeholder knee of before
+    0.2.36, p = 2: 5.2 dB less, 5.3 dB of room, the echo 10.9 dB down.)  The
+    linear receiver keeps the old picture."""
     one = leakage_budget(_leak(**{"rx.hpf_order": 1}))
-    assert one.leakage_compression_db == pytest.approx(-5.24, abs=0.02)
-    assert one.adc_headroom_db == pytest.approx(5.3, abs=0.1) and not one.steady_clipping and one.blank_recommended_s > 0.0
-    assert one.compression_signal_db == pytest.approx(-10.9, abs=0.1)
-    assert one.compression_image_dbc == pytest.approx(-1.5, abs=0.1)              # the echo's mirror about the leakage beat
+    assert one.leakage_compression_db == pytest.approx(-4.60, abs=0.02)
+    assert one.adc_headroom_db == pytest.approx(4.75, abs=0.1) and not one.steady_clipping and one.blank_recommended_s > 0.0
+    assert one.compression_signal_db == pytest.approx(-9.8, abs=0.1)
+    assert one.compression_image_dbc == pytest.approx(-3.1, abs=0.1)              # the echo's mirror about the leakage beat
+    hard = leakage_budget(_leak(**{"rx.hpf_order": 1, "frontend.rx_rapp_p": 2.0}))
+    assert hard.leakage_compression_db == pytest.approx(-5.24, abs=0.02) and hard.adc_headroom_db == pytest.approx(5.3, abs=0.1)
+    assert hard.compression_signal_db == pytest.approx(-10.9, abs=0.1) and hard.compression_image_dbc == pytest.approx(-1.5, abs=0.1)
     linear = leakage_budget(_leak(**{"rx.hpf_order": 1, "frontend.compression": False}))
     assert linear.steady_clipping and linear.adc_headroom_db == pytest.approx(0.0, abs=0.1) and linear.compression_signal_db == 0.0
     # no high-pass: the IF stage saturates at 1.2 dB over its 1 dB point, still over the ADC's full scale

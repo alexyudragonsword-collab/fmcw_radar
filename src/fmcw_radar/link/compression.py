@@ -10,7 +10,10 @@ envelope the LNA sees -- whose 1 dB point is the stage's::
 
     F(A) = A / (1 + (A / A_sat)^(2p))^(1 / 2p),   A_1dB = A_sat (10^(p/10) - 1)^(1 / 2p)
 
-``p`` is the knee's smoothness (a placeholder, ``rx_rapp_p``).  Which 1 dB
+``p`` is the knee's smoothness (``rx_rapp_p``; for the 60 GHz band since
+0.2.36 the value spec_sources fitted, in this very form, to the measured
+compression of a 60-75 GHz CMOS receiver -- not this radar chip's own
+curve, and one number for both stages).  Which 1 dB
 point the radar chip's datasheet means for its "out of band" figure is not
 stated beyond the test signal (a 10 kHz tone below the high-pass corner);
 this library reads it as the stage's own, the tone's compression.  Read as

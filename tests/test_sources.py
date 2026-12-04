@@ -38,12 +38,47 @@ def test_every_front_end_placeholder_exists_for_every_band():
                      "rx_coupling_c1_db"):
             e = sources.frontend_placeholder(band, name)
             sourced = band == "60g_sensing" and name in SOURCED_60G
-            assert e.placeholder != sourced and (e.source == "spec") == sourced, (band, name)
+            fitted = band == "60g_sensing" and name in DERIVED_60G
+            assert e.placeholder != (sourced or fitted) and (e.source == "spec") == sourced and (e.source == "derived") == fitted, (band, name)
 
 
 #: the 60 GHz figures read from originals through spec_sources (the five front-end figures since 0.2.8, the TDC since
 #: 0.2.12); the 77 GHz band has none
 SOURCED_60G = ("tx_power_dbm", "nf_db", "p1db_oob_dbm", "p1db_inband_dbm", "tx_rx_isolation_db", "tdc_res_s")
+#: ... and the one derived from an original there: the Rapp knee fitted to a measured receiver's compression curve (0.2.36)
+DERIVED_60G = ("rx_rapp_p",)
+
+
+def test_the_compression_knee_is_fitted_to_a_measured_receiver():
+    """The knee of both compression stages is no placeholder since 0.2.36:
+    spec_sources fitted this library's Rapp form to the measured compression
+    of a 60-75 GHz CMOS receiver (its small-signal gain fitted with it, the
+    1 dB point held at the paper's) and the 60 GHz band reads that number.
+    The fit holds here too: this library's own limiter, at that knee and
+    that 1 dB point, is the read curve to the fit's stated residual.  The
+    77 GHz band has no such curve and keeps the placeholder."""
+    import numpy as np
+
+    from fmcw_radar.link.compression import rapp
+    from fmcw_radar.vendor import spec_sources as ss
+
+    e = sources.frontend_placeholder("60g_sensing", "rx_rapp_p")
+    fit, curve = ss.ref("rx60.rx_moody2023_rapp_p"), ss.ref("rx60.rx_moody2023_compression")
+    assert e.source == "derived" and e.upstream == "spec_sources:rx60.rx_moody2023_rapp_p#p_free_gain" and e.note
+    assert e.value == fit["p_free_gain"] == RadarConfig().frontend_value("rx_rapp_p")[0] and 1.0 < e.value < 2.0
+    assert fit["p1db_pinned_dbm"] == curve["ip1db_dbm"]
+    a = 10.0 ** (np.array(curve["pin_dbm"]) / 20.0)
+    drop = 20.0 * np.log10(np.abs(rapp(a.astype(complex), 10.0 ** (curve["ip1db_dbm"] / 20.0), e.value)) / a)
+    resid = (fit["g0_free_gain_db"] + drop) - np.array(curve["conversion_gain_db"])
+    assert np.sqrt(np.mean(resid ** 2)) == pytest.approx(fit["residual_rms_free_gain_db"], abs=0.002)
+    assert np.max(np.abs(resid)) == pytest.approx(fit["residual_max_free_gain_db"], abs=0.002)
+    # the placeholder it replaces fits the same curve worse, and the other measured curve (an amplifier) is softer still
+    hard = (fit["g0_free_gain_db"] + 20.0 * np.log10(np.abs(rapp(a.astype(complex), 10.0 ** (curve["ip1db_dbm"] / 20.0), 2.0)) / a)
+            - np.array(curve["conversion_gain_db"]))
+    assert np.sqrt(np.mean(hard ** 2)) > 1.2 * fit["residual_rms_free_gain_db"]
+    assert ss.ref("rx60.amp_spasaro2024_rapp_p#p_free_gain") < e.value
+    old = sources.frontend_placeholder("77g_automotive", "rx_rapp_p")
+    assert old.placeholder and old.value == 2.0
 
 
 def test_sourced_front_end_figures_are_the_sibling_tables():
