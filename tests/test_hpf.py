@@ -12,6 +12,7 @@ import math
 
 import numpy as np
 import pytest
+from conftest import SUBARRAY
 
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine import run_statistical, run_time
@@ -22,7 +23,11 @@ FAST = {"lo.engine": "response", "chirp.n_chirps": 16}
 
 
 def _cfg(corner_hz=0.0, order=1, **ov):
-    return apply_overrides(RadarConfig(), {**FAST, "rx.hpf_corner_hz": corner_hz, "rx.hpf_order": order, **ov})
+    """Into 10 dBi a channel (conftest.SUBARRAY): the echo these tests read
+    the filter on at the level their tolerances were set at -- the time
+    engine's peak under a 3 MHz corner is 14 dB down, and 6.5 dB less echo
+    (the default since 0.2.37) puts the noise in its cell at 0.16 dB."""
+    return apply_overrides(RadarConfig(), {**FAST, **SUBARRAY, "rx.hpf_corner_hz": corner_hz, "rx.hpf_order": order, **ov})
 
 
 def _lin(db):

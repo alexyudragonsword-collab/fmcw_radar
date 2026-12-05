@@ -44,7 +44,8 @@ def test_every_front_end_placeholder_exists_for_every_band():
 
 #: the 60 GHz figures read from originals through spec_sources (the five front-end figures since 0.2.8, the TDC since
 #: 0.2.12); the 77 GHz band has none
-SOURCED_60G = ("tx_power_dbm", "nf_db", "p1db_oob_dbm", "p1db_inband_dbm", "tx_rx_isolation_db", "tdc_res_s")
+SOURCED_60G = ("tx_power_dbm", "nf_db", "p1db_oob_dbm", "p1db_inband_dbm", "tx_rx_isolation_db", "tdc_res_s",
+               "tx_gain_dbi", "rx_gain_dbi")                    # the antennas: one element of an array, since 0.2.37
 #: ... and the one derived from an original there: the Rapp knee fitted to a measured receiver's compression curve (0.2.36)
 DERIVED_60G = ("rx_rapp_p",)
 
@@ -245,7 +246,8 @@ def test_spec_source_needs_a_quote_and_survey_needs_unverified():
 def test_budget_inputs_carry_their_sources():
     b = link_budget(RadarConfig())
     srcs = {k: s for k, (_, s) in b.inputs.items()}
-    assert srcs["tx_power_dbm"] == "spec" and srcs["tx_gain_dbi"] == "assumed" and srcs["rcs_dbsm"] == "spec"
+    assert srcs["tx_power_dbm"] == "spec" and srcs["tx_gain_dbi"] == "spec" and srcs["rx_gain_dbi"] == "spec" and srcs["rcs_dbsm"] == "spec"
+    assert srcs["tx_backoff_db"] == "assumed" and srcs["rx_gain_db"] == "assumed"          # the backoff and the gain setting are the design's
     assert srcs["oxygen_db_per_km"] == "derived"
     assert srcs["range_m"] == "config" and srcs["p1db_inband_dbm"] == "spec"
 

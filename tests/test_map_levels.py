@@ -11,6 +11,7 @@ few metres out it has not."""
 
 import numpy as np
 import pytest
+from conftest import SUBARRAY
 
 from fmcw_radar import report as rpt
 from fmcw_radar.config import RadarConfig, apply_overrides
@@ -22,7 +23,8 @@ from fmcw_radar.processing.rd import LOCAL_FLOOR_BINS, local_noise_floor
 
 FAST = {"lo.engine": "response", "chirp.n_chirps": 16}
 #: a corner reflector at full power with the TDC's jitter off: every ghost in view is far over the noise
-STRONG = {"chirp.n_chirps": 32, "frontend.tx_backoff_db": 0.0, "target.kind": "corner_reflector", "lo.tdc_jitter_s": 0.0}
+#: a corner reflector under the full power of 10 dBi a channel (conftest.SUBARRAY): LO-limited away from the target
+STRONG = {"chirp.n_chirps": 32, **SUBARRAY, "frontend.tx_backoff_db": 0.0, "target.kind": "corner_reflector", "lo.tdc_jitter_s": 0.0}
 
 
 def _cfg(corner_hz=0.0, order=2, **ov):

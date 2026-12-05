@@ -52,8 +52,9 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
   每档多 `in_band_measured` / `bandwidth_ok_measured`。`check_emission(..., occupied_band_hz=(lo, hi))` 可以交进一个实测频段。
 - `detection_range_m(cfg, snr_req_db, eirp_cap_dbm=None)`(`fmcw_radar.link`):一个 look 的 SNR 落到给定值的距离。报告的 `detection.range_at_pd` 给 Pd 0.9 的:
   `snr_limited_range_m`、`if_band_range_m`、`range_m`(取近的)、`limited_by`。
-  `frontend.tx_backoff_db`(0.2.20):发射机从 `tx_power_dbm` 回退多少 dB,≥ 0;留空取频段的占位(60 GHz 档 8 dB:回退到这一节 14 dBm 的上限;77 GHz 档 0)。
-  链路预算、泄漏预算和这个检查都按 `tx_power_dbm − tx_backoff_db` 算(`cfg.tx_conducted_dbm()`);要满功率的雷达写 `tx_backoff_db: 0`。只改 `tx_power_dbm` 或 `tx_gain_dbi` 而不改回退量,回退仍是 8 dB,EIRP 跟着变。
+  `frontend.tx_backoff_db`(0.2.20):发射机从 `tx_power_dbm` 回退多少 dB,≥ 0;留空取频段的占位(60 GHz 档 1.5 dB = 12 + 3.5 − 14:单元天线 3.5 dBi 下回退到这一节 14 dBm 的上限,0.2.36 及以前天线占位 10 dBi 时是 8 dB;77 GHz 档 0)。
+  链路预算、泄漏预算和这个检查都按 `tx_power_dbm − tx_backoff_db` 算(`cfg.tx_conducted_dbm()`);要满功率的雷达写 `tx_backoff_db: 0`。只改 `tx_power_dbm` 或 `tx_gain_dbi` 而不改回退量,回退仍是 1.5 dB,EIRP 跟着变
+  (把天线写成 10 dBi 的子阵时回退要一起写成 8 dB:`configs/radar_60g_sensing_subarray.yaml` 就是默认配置加这三个字段,0.2.36 及以前的默认)。
   `link_budget(cfg, eirp_cap_dbm=...)` 是 EIRP 取 `min(配置, 上限)` 的同一份预算;`run_statistical` 的结果带 `compliance`(字典)和 `budget_capped`,报表多一列与一节。
   57–71 GHz 之外(77 GHz 档)回答"不适用"。
 - `ChirpEngine(cfg).run(noise=False, n_chirps=None)` → `ChirpResult`:`f_err_dco_hz` 整帧曲线、`ramp(k)` / `ramp_carrier(k)`、`metrics(k)`
@@ -123,4 +124,4 @@ fmcw-gui --no-open --port 0   # 只起服务,打印地址;Ctrl+C 停
 | `06_cfar_curves.py` | CA-CFAR 的 Pd / Pfa 蒙卡对闭式,CFAR 损失;图上的格相关:有效训练格数、guard 表、每格精确 Pfa 对噪声图与时域纯噪声帧 |
 | `07_mimo_angle.py` | 2 × 4 TDM-MIMO:互耦三来源与校准、TDM 补偿、CRLB 与估计器的期望散布(四个因子)、斜视、双目标各自的角 |
 | `08_tx_leakage.py` | 泄漏预算,高通前后的削波与目标 |
-| `09_band_tradeoff.py` | 规管合规(47 CFR §15.255(c)(2)):各频段的 EIRP 上限、分辨率、上限下的 SNR、关断时间与最高帧率;发射天线增益在上限下不起作用 |
+| `09_band_tradeoff.py` | 规管合规(47 CFR §15.255(c)(2)):各频段的 EIRP 上限、分辨率、上限下的 SNR、关断时间与最高帧率;发射天线增益在上限下不起作用(变的是回退量) |

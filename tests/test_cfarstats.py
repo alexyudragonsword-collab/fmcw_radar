@@ -10,6 +10,7 @@ import math
 
 import numpy as np
 import pytest
+from conftest import SUBARRAY
 
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine import run_statistical, run_time
@@ -184,15 +185,24 @@ def test_ghost_targets_enter_the_false_alarm_account():
     the sourced 12.2 ps TDC (0.2.12) the placeholder's 1 ps of jitter is
     0.08 of a bin and does not break the quantisation up: the spurs sit
     37 dB under the target, and under the human at 5 m (32 chirps) with the
-    transmitter at full power a frame holds 1.4 of them, two in view, on the
-    time engine's map too.  Backed off 8 dB as the default is since 0.2.20
-    the spurs are where they were relative to the target and 8 dB closer to
-    the noise: 0.03 a frame.  On the 5 ps placeholder before it the same
-    1 ps (0.2 bin) put them 55 dB under and added nothing.  With the jitter
-    set to zero, under a corner reflector every one in view is detected."""
-    backed = run_statistical(apply_overrides(RadarConfig(), {"chirp.n_chirps": 32})).cfar
-    base = apply_overrides(RadarConfig(), {"chirp.n_chirps": 32, "frontend.tx_backoff_db": 0.0})
+    transmitter at full power into 10 dBi a channel (the sub-array,
+    conftest.SUBARRAY: the levels of 0.2.12) a frame holds 1.4 of them, two
+    in view, on the time engine's map too.  Backed off 8 dB to the limit, as
+    that radar has to be, the spurs are where they were relative to the
+    target and 8 dB closer to the noise: 0.03 a frame.  The default since
+    0.2.37 -- one element's 3.5 dBi a channel, the same EIRP -- has the
+    target another 6.5 dB closer to the noise (the receive antenna's): 0.002
+    a frame, the ghosts 5 dB under the noise.  On the 5 ps placeholder before
+    0.2.12 the same 1 ps (0.2 bin) put them 55 dB under the target and added
+    nothing.  With the jitter set to zero, under a corner reflector every one
+    in view is detected."""
+    backed = run_statistical(apply_overrides(RadarConfig(), {"chirp.n_chirps": 32, **SUBARRAY})).cfar
+    base = apply_overrides(RadarConfig(), {"chirp.n_chirps": 32, **SUBARRAY, "frontend.tx_backoff_db": 0.0})
     human = run_statistical(base).cfar
+    now = run_statistical(apply_overrides(RadarConfig(), {"chirp.n_chirps": 32})).cfar
+    assert now["ghost_detections_per_frame"] == pytest.approx(0.0022, abs=0.0005) and now["pd_target"] > 0.999
+    assert [g["level_dbc"] for g in now["ghosts"]] == [g["level_dbc"] for g in backed["ghosts"]]
+    assert all(g["snr_db"] == pytest.approx(b["snr_db"] - 6.5, abs=0.1) for g, b in zip(now["ghosts"], backed["ghosts"]))
     assert backed["ghost_detections_per_frame"] == pytest.approx(0.026, abs=0.005) and backed["pd_target"] > 0.999
     assert [g["level_dbc"] for g in backed["ghosts"]] == [g["level_dbc"] for g in human["ghosts"]]       # the same spurs
     # 7.85-7.99 dB, not 8: under each ghost lies the target's LO-noise sideband at the ghost's offset, and that follows the target

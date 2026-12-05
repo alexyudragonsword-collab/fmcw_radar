@@ -3,6 +3,7 @@ and the statistical engine against the time engine on the same frame."""
 
 import numpy as np
 import pytest
+from conftest import SUBARRAY
 
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine.statistical import run_statistical
@@ -49,10 +50,12 @@ def test_small_signal_closed_form_is_the_limiter_on_synthesised_samples(blocker_
 
 def _leak(**ov):
     """The transmitter at its full 12 dBm (no backoff): the level the stages
-    were sized against.  The default's 8 dB of backoff (0.2.20) is one of
-    the cases below."""
+    were sized against -- into 10 dBi a channel (conftest.SUBARRAY), the echo
+    the time engine reads the loss on at the level these tolerances were set
+    at.  That radar's 8 dB of backoff is one of the cases below; the
+    default's levels (one element, 1.5 dB) are test_leakage's."""
     return apply_overrides(RadarConfig(), {"leakage.enabled": True, "leakage.reflector_range_m": 0.02, "chirp.n_chirps": 16,
-                                           "rx.hpf_corner_hz": 200e3, "rx.hpf_order": 2, "frontend.tx_backoff_db": 0.0, **ov})
+                                           "rx.hpf_corner_hz": 200e3, "rx.hpf_order": 2, **SUBARRAY, "frontend.tx_backoff_db": 0.0, **ov})
 
 
 def _cell_and_floor(tm, cfg):
@@ -75,7 +78,7 @@ def test_budget_and_time_engine_agree_on_what_the_leakage_does_to_the_echo(ov, e
     and the thermal noise 7.6 dB of power, so the SNR 1.7 dB.  With the
     placeholder knee it had until then (p = 2: a harder limiter) 10.7, 8.4
     and 2.3 dB; with p = 1, 5.9, 5.4 and 0.5 dB.  Backed off 8 dB as the
-    default is (-16 dBm, 4 dB under the point): 1.5 and 1.4 dB, the SNR
+    10 dBi sub-array is (-16 dBm, 4 dB under the point): 1.5 and 1.4 dB, the SNR
     0.04 dB -- under the point a softer knee takes a little *more*, it
     starts earlier.  The time engine, the
     same frame with the stages on and off: the target's cell and the floor

@@ -3,11 +3,14 @@
 The transmitter's own signal reaches the receiver through the isolation of
 a board array without an isolation structure (the band's sourced figure,
 printed with its tag) and a near reflector at 2 cm adds another 10 dB
-lower; both beat at a few kHz, almost 80 dB above the target.  Since 0.2.20
-the transmitter runs 8 dB backed off (to the regulatory EIRP limit,
-example 09): the leakage is -16 dBm at the receiver, 4 dB under the
-out-of-band compression point where the full-power one was 4 dB over, and
-the echo loses 1.5 dB to the receiver's stages instead of 10.7.  The
+lower; both beat at a few kHz, 90 dB above the target.  The transmitter
+runs backed off to the regulatory EIRP limit (example 09), and by how much
+is the antenna's gain: into one element's 3.5 dBi (the default since
+0.2.37) it is 1.5 dB, the leakage -9.5 dBm at the receiver -- 2.5 dB over
+the out-of-band compression point, the echo losing 7.5 dB to the
+receiver's stages (9.3 at full power).  Into the 10 dBi of 0.2.20 --
+0.2.36 (``radar_60g_sensing_subarray.yaml``) it was 8 dB: -16 dBm, 4 dB
+under the point, 1.5 dB.  The
 statistical budget: levels at the receiver and the ADC, the margin to the
 compression point the leakage meets (the one ahead of the high-pass when
 there is a high-pass), the ADC headroom with and without the high-pass, the

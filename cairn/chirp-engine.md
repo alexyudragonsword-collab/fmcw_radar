@@ -5,7 +5,7 @@ summary: "chirp 发生器 = vendored polar_tx 两点 ADPLL 喂斜坡:event 引�
 tags: [adpll, chirp, two-point, dp_cal, polar_tx]
 contains: [decision, lesson, experience]
 created: "2026-11-06"
-updated: "2026-11-18"
+updated: "2026-12-05"
 related: [architecture-invariants]
 authoring_mode: ai_generated
 ---
@@ -66,6 +66,7 @@ LTE-20 的 29 % 不行,polar_tx ROADMAP B1)。任务要求先量一次这个指�
   → −35.7 / −36.3 / −37.5 / −41.1 dBc,检出限 −52 … −56(−49.1 / −50.7 / −54.8 / 无)。1 ps 只有 0.08 格(5 ps 时 0.2 格),打不散量化。
   64 chirp、满功率:−37.3 … −39.7 dBc,5 m 人体下鬼目标 SNR +11 … +13.6 dB,**每帧 2.75 个**(0.00);抖动 1.8 / 2.44 / 3 ps 时 2.08 / 0.92 / 0.16 个。
   0.2.20 的默认(回退 8 dB,EIRP 到规管上限):电平不变,SNR +3.5 … +5.8 dB,**每帧 0.18 个**(其它抖动值没有重量)——人体目标下看不到了,不是没有了。
+  0.2.37 的默认(天线从占位 10 dBi 换成单元的 3.5 dBi,EIRP 不变、接收少 6.5 dB):电平不变,SNR −3.0 … −0.7 dB,**每帧 0.007 个**;上面两行是 10 dBi 的满功率 / 回退(`radar_60g_sensing_subarray`)。
   **下面各节的数都是 5 ps TDC(0.2.11 及以前)量的**,除非写明 0.2.12;机理不变,数没有在 12.2 ps 上逐条重量。
 - 时域对闭式(示例 04 末表):noise=True 的曲线 + fref/2 以上的剖面,1–5 m 底均 +1.03 dB(+0.18),+1 / +3 m 高 1.7 dB——一帧里相干留下的鬼目标落在那些格上。
   CW 死区(下面"坑"一节):1 ps 时 `simulate − analyze` 均 +14.9 dB(+5.5 … +10.9),半格要 6.1 ps。

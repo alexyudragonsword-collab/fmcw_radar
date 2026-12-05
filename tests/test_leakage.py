@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from conftest import REPO
+from conftest import REPO, SUBARRAY
 
 from fmcw_radar import report as rpt
 from fmcw_radar.config import RadarConfig, apply_overrides, config_to_dict, load_config
@@ -16,26 +16,40 @@ from fmcw_radar.processing.windows import coherent_gain_db, mainlobe_width_bins,
 
 
 def _leak(**ov):
-    """The transmitter at its full power (no backoff): the levels these tests
-    were built on.  The default's 8 dB of backoff (0.2.20) is
-    test_backed_off_default_keeps_the_leakage_under_the_out_of_band_point's."""
+    """The transmitter at its full power (no backoff) into 10 dBi a channel
+    (the sub-array, conftest.SUBARRAY): the levels these tests were built on
+    -- the leakage follows the conducted power, the echo it is compared with
+    the antennas.  What the default does (one element's 3.5 dBi, 1.5 dB of
+    backoff, since 0.2.37) is
+    test_the_default_backed_off_and_the_out_of_band_point's."""
     return apply_overrides(RadarConfig(), {"leakage.enabled": True, "leakage.reflector_range_m": 0.02, "chirp.n_chirps": 4,
-                                           "frontend.tx_backoff_db": 0.0, **ov})
+                                           **SUBARRAY, "frontend.tx_backoff_db": 0.0, **ov})
 
 
-def test_backed_off_default_keeps_the_leakage_under_the_out_of_band_point():
-    """0.2.20: the default transmitter runs 8 dB backed off (4 dBm, the
-    regulatory limit through a 10 dBi antenna).  The direct leakage is then
-    -16 dBm at the receiver, 4 dB under the -12 dBm out-of-band point where
-    the full-power one is 4 dB over; behind the second-order high-pass the
-    echo loses 1.5 dB to the stages instead of 9.3 (the knee the measured
-    receiver's since 0.2.36; 10.7 with the placeholder p = 2)."""
+def test_the_default_backed_off_and_the_out_of_band_point():
+    """The transmitter is backed off to the regulatory limit, and by how much
+    is the antenna's gain.  Into 10 dBi (0.2.20 -- 0.2.36, the sub-array
+    config now) that is 8 dB: the direct leakage is -16 dBm at the receiver,
+    4 dB under the -12 dBm out-of-band point where the full-power one is 4 dB
+    over, and behind the second-order high-pass the echo loses 1.5 dB to the
+    stages instead of 9.3.  Into one element's 3.5 dBi (the default since
+    0.2.37) it is 1.5 dB: -9.5 dBm, 2.5 dB OVER the point, 7.5 dB lost with
+    this reflector at 2 cm in -- the leakage follows the conducted power, and
+    a smaller antenna puts more of it behind the same EIRP.  (The knee is the
+    measured receiver's since 0.2.36.)"""
     hp = {"rx.hpf_corner_hz": 200e3, "rx.hpf_order": 2}
-    full, backed = leakage_budget(_leak(**hp)), leakage_budget(_leak(**hp, **{"frontend.tx_backoff_db": None}))
-    assert backed.terms[0].level_rx_dbm == pytest.approx(-16.0) and full.terms[0].level_rx_dbm == pytest.approx(-8.0)
-    assert backed.p1db_kind == "out of band" and backed.p1db_margin_db == pytest.approx(+4.0) and full.p1db_margin_db == pytest.approx(-4.0)
-    assert backed.compression_signal_db == pytest.approx(-1.47, abs=0.02) and full.compression_signal_db == pytest.approx(-9.32, abs=0.02)
-    assert backed.adc_headroom_db > full.adc_headroom_db > 20.0
+    full, sub = leakage_budget(_leak(**hp)), leakage_budget(_leak(**hp, **{"frontend.tx_backoff_db": 8.0}))
+    assert sub.terms[0].level_rx_dbm == pytest.approx(-16.0) and full.terms[0].level_rx_dbm == pytest.approx(-8.0)
+    assert sub.p1db_kind == "out of band" and sub.p1db_margin_db == pytest.approx(+4.0) and full.p1db_margin_db == pytest.approx(-4.0)
+    assert sub.compression_signal_db == pytest.approx(-1.47, abs=0.02) and full.compression_signal_db == pytest.approx(-9.32, abs=0.02)
+    assert sub.adc_headroom_db > full.adc_headroom_db > 20.0
+    el = {"frontend.tx_gain_dbi": None, "frontend.rx_gain_dbi": None}                    # the band's own: one element
+    now, el_full = leakage_budget(_leak(**hp, **el, **{"frontend.tx_backoff_db": None})), leakage_budget(_leak(**hp, **el))
+    assert now.terms[0].level_rx_dbm == pytest.approx(-9.5) and now.p1db_margin_db == pytest.approx(-2.5)
+    assert now.compression_signal_db == pytest.approx(-7.47, abs=0.02) and sub.adc_headroom_db > now.adc_headroom_db > full.adc_headroom_db
+    # at full power the leakage does not know the antenna
+    assert (el_full.terms[0].level_rx_dbm, el_full.p1db_margin_db, el_full.compression_signal_db) == (
+        full.terms[0].level_rx_dbm, full.p1db_margin_db, full.compression_signal_db)
 
 
 def test_leakage_budget_levels_and_flags():
@@ -320,8 +334,9 @@ def test_the_leakage_config_is_the_default_with_the_model_and_its_filter_on():
     """``radar_60g_sensing_leakage.yaml``: three fields away from the default
     and nothing else -- the leakage model, and the second-order 200 kHz
     high-pass an FMCW radar meets it with.  What does not see the leakage is
-    the default's, value for value; the SNR moves by the 0.02 dB the
-    leakage costs (and the filter's 0.002 dB at the target's beat)."""
+    the default's, value for value; the SNR moves by the 0.65 dB the
+    leakage costs (0.02 dB while the default was 8 dB backed off into 10 dBi;
+    and the filter's 0.002 dB at the target's beat)."""
     a, b = load_config(REPO / "configs" / "radar_60g_sensing.yaml"), load_config(REPO / "configs" / "radar_60g_sensing_leakage.yaml")
     fa, fb = _flat(config_to_dict(a)), _flat(config_to_dict(b))
     assert {k: (fa[k], fb[k]) for k in fa if fa[k] != fb[k]} == {"leakage.enabled": (False, True), "rx.hpf_corner_hz": (0.0, 200e3), "rx.hpf_order": (1, 2)}
@@ -333,55 +348,72 @@ def test_the_leakage_config_is_the_default_with_the_model_and_its_filter_on():
         assert ra[key] == rb[key], key
     snr = ("snr_cell_capped_db", "snr_cell_configured_db")                               # the check itself; the SNRs quoted beside it move
     assert {k: v for k, v in ra["compliance"].items() if k not in snr} == {k: v for k, v in rb["compliance"].items() if k not in snr}
-    assert all(0.015 < ra["compliance"][k] - rb["compliance"][k] < 0.025 for k in snr)
+    assert all(0.64 < ra["compliance"][k] - rb["compliance"][k] < 0.66 for k in snr)
     # the LO's noise: the levels ahead of the filter are the default's; what the filter does to them on the map is its own column
     pa, pb = ra["phase_noise"], rb["phase_noise"]
     assert (pa["lo_rms_rad"], pa["residual_rms_rad"]) == (pb["lo_rms_rad"], pb["residual_rms_rad"])
     assert [(r["offset_m"], r["per_bin_dbc"], r["per_cell_dbc"]) for r in pa["floor"]] == [(r["offset_m"], r["per_bin_dbc"], r["per_cell_dbc"]) for r in pb["floor"]]
     assert all(r["map_shift_db"] == 0.0 for r in pa["floor"]) and all(0.0 < r["map_shift_db"] < 0.01 for r in pb["floor"])
     assert ra["detection"]["range_at_pd"]["if_band_range_m"] == rb["detection"]["range_at_pd"]["if_band_range_m"]
-    assert 0.015 < ra["detection"]["snr_cell_db"] - rb["detection"]["snr_cell_db"] < 0.025
+    assert 0.64 < ra["detection"]["snr_cell_db"] - rb["detection"]["snr_cell_db"] < 0.66
+    # the SNR-limited range is the link budget's, without the receiver's compression by the leakage: the 0.65 dB
+    # is not in it, as the report's not_included says (it would be 19.35 m and not 20.09; ROADMAP P2 #7 -- 0.03 m while the cost was 0.02 dB)
     assert rb["detection"]["range_at_pd"]["snr_limited_range_m"] == pytest.approx(ra["detection"]["range_at_pd"]["snr_limited_range_m"], abs=0.01)
+    # the sub-array's levels: the 0.02 dB of 0.2.34 -- 0.2.36
+    sa, sb = (rpt.build(apply_overrides(c, {**lin, **SUBARRAY})) for c in (a, b))
+    assert 0.015 < sa["detection"]["snr_cell_db"] - sb["detection"]["snr_cell_db"] < 0.025
 
 
 def test_what_the_leakage_costs_and_the_isolation_it_would_take():
     """The default radar, 20 dB of isolation (the band's sourced figure: a
-    board array without an isolation structure), -16 dBm of leakage at the
-    receiver, a beat of 8 kHz.
+    board array without an isolation structure), a beat of 8 kHz.  One
+    element's 3.5 dBi a channel (0.2.37) leaves the transmitter 1.5 dB backed
+    off: -9.5 dBm of leakage at the receiver.
 
-    Behind a second-order 200 kHz high-pass the leakage is gone ahead of the
-    stages that would compress on it: 0.02 dB off the SNR, 4 dB under the
-    out-of-band compression point, and it would take the isolation down to
-    12.4 dB to cost 1 dB.  Without the filter it is an in-band signal 18 dB
-    over the in-band point: 6.6 dB off the SNR, 1 dB only from 34.4 dB of
-    isolation up.  The filter is worth 22 dB of isolation -- the number a
-    comparison with a waveform that cannot filter its leakage needs.  (The
-    knee is the measured receiver's, Rapp p = 1.618, since 0.2.36; with the
-    placeholder p = 2 these read 13.6, 7.2 and 35.6 dB.  The filter's worth
-    does not depend on it: both isolations move by the same 1.2 dB.)"""
+    Behind a second-order 200 kHz high-pass it is ahead of the stages that
+    would compress on it by a filter, and still 2.5 dB over the out-of-band
+    compression point: 0.65 dB off the SNR, 1 dB already at 18.9 dB of
+    isolation -- 1.1 dB to spare.  Without the filter it is an in-band signal
+    24.5 dB over the in-band point: 13.4 dB off the SNR, 1 dB only from
+    40.9 dB of isolation up.  The filter is worth 22 dB of isolation -- the
+    number a comparison with a waveform that cannot filter its leakage needs,
+    and the one figure here the antenna does not move.
+
+    Into 10 dBi a channel, 8 dB backed off (the default of 0.2.20 -- 0.2.36,
+    the sub-array config): -16 dBm, 0.02 dB, 4 dB under the point, 1 dB at
+    12.4 dB (7.6 to spare); bare 6.6 dB and 34.4 dB.  Every isolation is
+    6.5 dB lower, the transmitter being 6.5 dB further down.  (The knee is the
+    measured receiver's, Rapp p = 1.618, since 0.2.36; with the placeholder
+    p = 2 the isolations read 1.2 dB higher, both of them.)"""
     cfg = apply_overrides(RadarConfig(), HP2)
     bare = apply_overrides(RadarConfig(), {"leakage.enabled": True})
-    assert leakage_snr_loss_db(cfg) == pytest.approx(0.021, abs=0.002) and leakage_snr_loss_db(bare) == pytest.approx(6.61, abs=0.02)
+    assert leakage_snr_loss_db(cfg) == pytest.approx(0.650, abs=0.005) and leakage_snr_loss_db(bare) == pytest.approx(13.45, abs=0.02)
     assert leakage_snr_loss_db(RadarConfig()) == 0.0                                    # the model off: nothing
+    sub, sub_bare = apply_overrides(cfg, SUBARRAY), apply_overrides(bare, SUBARRAY)
+    assert leakage_snr_loss_db(sub) == pytest.approx(0.021, abs=0.002) and leakage_snr_loss_db(sub_bare) == pytest.approx(6.61, abs=0.02)
+    assert isolation_for_snr_loss(sub) == pytest.approx(12.39, abs=0.02) and isolation_for_snr_loss(sub_bare) == pytest.approx(34.39, abs=0.02)
+    assert leakage_need(sub)["level_rx_dbm"] == -16.0 and leakage_need(sub)["p1db_margin_db"] == pytest.approx(4.0)
     # the loss is the budget's own: with and without the receiver's compression by the leakage
     st = run_statistical(apply_overrides(cfg, {"lo.engine": "response"}))
     off = link_budget(cfg).snr_cell_db
     assert off - st.snr_cell_db == pytest.approx(leakage_snr_loss_db(cfg), abs=1e-9)
     need, need_bare = isolation_for_snr_loss(cfg), isolation_for_snr_loss(bare)
-    assert need == pytest.approx(12.39, abs=0.02) and need_bare == pytest.approx(34.39, abs=0.02)
+    assert need == pytest.approx(18.89, abs=0.02) and need_bare == pytest.approx(40.89, abs=0.02)
+    assert need - isolation_for_snr_loss(sub) == pytest.approx(6.5, abs=1e-6)           # dB for dB with the conducted power
     hard = {"frontend.rx_rapp_p": 2.0}                                                  # the placeholder knee of before 0.2.36
-    assert isolation_for_snr_loss(apply_overrides(cfg, hard)) == pytest.approx(13.58, abs=0.02)
-    assert isolation_for_snr_loss(apply_overrides(bare, hard)) == pytest.approx(35.58, abs=0.02)
+    assert isolation_for_snr_loss(apply_overrides(cfg, hard)) == pytest.approx(20.08, abs=0.02)   # over what there is: the 1 dB is not met
+    assert isolation_for_snr_loss(apply_overrides(bare, hard)) == pytest.approx(42.08, abs=0.02)
     for c, n in ((cfg, need), (bare, need_bare)):
         at = lambda iso: leakage_snr_loss_db(apply_overrides(c, {"leakage.isolation_db": iso}))    # noqa: E731
         assert at(n) == pytest.approx(1.0, abs=1e-6) and at(n - 3.0) > 1.5 > 1.0 > at(n + 3.0)
     assert isolation_for_snr_loss(cfg, 3.0) < need < isolation_for_snr_loss(cfg, 0.1)
     d = leakage_need(cfg)
-    assert (d["isolation_db"], d["isolation_source"], d["level_rx_dbm"], d["beat_hz"], d["hpf"]) == (20.0, "spec", -16.0, 8000.0, True)
+    assert (d["isolation_db"], d["isolation_source"], d["level_rx_dbm"], d["beat_hz"], d["hpf"]) == (20.0, "spec", -9.5, 8000.0, True)
     assert (d["path_delay_s"], d["path_delay_source"]) == (0.2e-9, "assumed")
     assert (d["p1db_kind"], d["without_hpf"]["p1db_kind"]) == ("out of band", "in band")
-    assert d["p1db_margin_db"] == pytest.approx(4.0) and d["without_hpf"]["p1db_margin_db"] == pytest.approx(-18.0)
-    assert d["isolation_needed_db"] == need and d["isolation_spare_db"] == pytest.approx(20.0 - need) and d["isolation_spare_db"] > 7.0
+    assert d["p1db_margin_db"] == pytest.approx(-2.5) and d["without_hpf"]["p1db_margin_db"] == pytest.approx(-24.5)
+    assert d["isolation_needed_db"] == need and d["isolation_spare_db"] == pytest.approx(20.0 - need) and 1.0 < d["isolation_spare_db"] < 1.2
+    assert d["adc_headroom_db"] > 30.0 > 0.0 > d["without_hpf"]["adc_headroom_db"]     # without the filter the leakage alone clips the ADC
     assert d["without_hpf"]["isolation_needed_db"] == need_bare and d["without_hpf"]["isolation_spare_db"] == pytest.approx(20.0 - need_bare)
     assert d["without_hpf"]["isolation_needed_db"] - d["isolation_needed_db"] == pytest.approx(22.0, abs=0.1)
     assert d["snr_loss_db"] == leakage_snr_loss_db(cfg) and d["without_hpf"]["snr_loss_db"] == leakage_snr_loss_db(bare)
@@ -389,8 +421,11 @@ def test_what_the_leakage_costs_and_the_isolation_it_would_take():
     # a config with no filter of its own: both sides are the same radar
     nb = leakage_need(bare)
     assert nb["hpf"] is False and {k: nb[k] for k in nb["without_hpf"]} == nb["without_hpf"]
-    # at 40 dB (the isolation structure of the same paper) even the bare receiver is within 0.1 dB
-    assert leakage_snr_loss_db(apply_overrides(bare, {"leakage.isolation_db": 40.0})) < 0.1
+    # at 40 dB (the isolation structure of the same paper) the bare receiver was within 0.1 dB into 10 dBi; one element's
+    # 6.5 dB more conducted power takes 1.3 dB there, and the filtered one nothing
+    assert leakage_snr_loss_db(apply_overrides(sub_bare, {"leakage.isolation_db": 40.0})) < 0.1
+    assert leakage_snr_loss_db(apply_overrides(bare, {"leakage.isolation_db": 40.0})) == pytest.approx(1.33, abs=0.02)
+    assert leakage_snr_loss_db(apply_overrides(cfg, {"leakage.isolation_db": 40.0})) < 0.01
 
 
 def test_the_report_says_what_the_leakage_costs_and_tags_the_path_delay():
@@ -403,11 +438,11 @@ def test_the_report_says_what_the_leakage_costs_and_tags_the_path_delay():
     assert rows["direct leakage: path delay"]["value"] == pytest.approx(0.2) and rows["direct leakage: path delay"]["unit"] == "ns (source: assumed)"
     assert rows["TX-RX isolation"]["unit"] == "dB (source: spec)"
     md = rpt.to_markdown(rep)
-    assert "takes **0.02 dB** off the SNR" in md and "It would cost 1 dB at 12.4 dB of isolation: 7.6 dB to spare" in md
-    assert "Without the IF high-pass the same leakage is an in-band signal: 6.61 dB off the SNR" in md and "(14.4 dB short)" in md
+    assert "takes **0.65 dB** off the SNR" in md and "It would cost 1 dB at 18.9 dB of isolation: 1.1 dB to spare" in md
+    assert "Without the IF high-pass the same leakage is an in-band signal: 13.45 dB off the SNR" in md and "(20.9 dB short)" in md
     assert "The filter is worth 22.0 dB of isolation" in md and "path delay of 0.2 ns, source: assumed" in md
     bare = rpt.to_markdown(rpt.build(apply_overrides(RadarConfig(), {"leakage.enabled": True, "lo.engine": "response"})))
-    assert "There is no IF high-pass in this configuration" in bare and "takes **6.61 dB** off the SNR" in bare
+    assert "There is no IF high-pass in this configuration" in bare and "takes **13.45 dB** off the SNR" in bare
     # a reflector's delay follows its range: only the direct path's is a number of its own
     two = leakage_budget(apply_overrides(cfg, {"leakage.reflector_range_m": 0.02})).as_rows()
     assert [lab for lab, _, _ in two if "path delay" in lab] == ["direct leakage: path delay"]

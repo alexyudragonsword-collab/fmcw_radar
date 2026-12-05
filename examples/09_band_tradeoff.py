@@ -1,22 +1,28 @@
 """Example 09: which part of the 60 GHz band, at what EIRP -- 47 CFR 15.255(c)(2) as a trade-off table.
 
-The radar sweeps 58-62 GHz; its transmitter can put out 12 dBm into a
-10 dBi antenna, 22 dBm EIRP.  The rule's radar tiers tie the peak EIRP to
+The radar sweeps 58-62 GHz; its transmitter can put out 12 dBm into one
+element of its array, 3.5 dBi (a radar chip's antenna in package, since
+0.2.37): 15.5 dBm EIRP.  The rule's radar tiers tie the peak EIRP to
 the band the sweep stays inside and, for some, to a transmitter off-time
 and to where the radar is used (link/compliance.py; every limit is
 ``source: spec``, read through spec_sources).  The table puts the same
 target (a human at 5 m) and the same frame (64 chirps of 100 us) in each
 band with the transmitter at its full power and no frame period declared,
 and holds the EIRP to the governing tier's limit: bandwidth buys range
-resolution, the tier sets the SNR and the frame rate.  Since 0.2.20 the
-default config is the first row made compliant: backed off 8 dB to 14 dBm,
-a frame every 1/30 s (the last block).
+resolution, the tier sets the SNR and the frame rate -- where the
+transmitter can reach the tier: one element gets it to 15.5 dBm, so the
+20 dBm tiers are worth 1.5 dB to it and not 6.  Since 0.2.20 the default
+config is the first row made compliant: backed off (1.5 dB) to 14 dBm, a
+frame every 1/30 s (the last block).
 
-The second table is what the limit does to the open question of the
-antenna gain (ROADMAP, "upstream" item 1): once the EIRP is held to a
-limit, the transmit antenna's gain no longer moves the SNR -- the receive
-antenna's still does, dB for dB.  The last block runs the check on the
-bundled configs as they are.
+The second table is what the limit does to the antenna gain: the
+configured element, then two and four times the aperture on one side at a
+time (four elements, 9.5 dBi, is about the sub-array of
+``radar_60g_sensing_subarray.yaml``).  Once the EIRP is held to a limit,
+the transmit antenna's gain no longer moves the SNR -- what it moves is
+how far the transmitter is backed off -- and the receive antenna's still
+does, dB for dB.  The last block runs the check on the bundled configs as
+they are.
 
 The "at the limit" columns are ``min(full-power EIRP, limit)`` with
 everything else as configured.
@@ -77,20 +83,22 @@ print(f"  governing: {res0.tier.label}; {res0.verdict}")
 
 print("\nthe transmit antenna's gain under a limit (58-62 GHz, the transmitter at full power; SNR of one cell [dB]):")
 print("  tx_gain_dbi | rx_gain_dbi | full-power EIRP [dBm] | EIRP at the limit [dBm] | SNR, full power | SNR at the limit")
-for gt, gr in ((2.0, 10.0), (6.0, 10.0), (10.0, 10.0), (10.0, 8.0), (10.0, 12.0)):
+gt0, gr0 = default.frontend_value("tx_gain_dbi")[0], default.frontend_value("rx_gain_dbi")[0]
+for dt, dr in ((0.0, 0.0), (3.0, 0.0), (6.0, 0.0), (0.0, 3.0), (0.0, 6.0)):
+    gt, gr = gt0 + dt, gr0 + dr
     cfg = apply_overrides(base, {"frontend.tx_gain_dbi": gt, "frontend.rx_gain_dbi": gr})
     r = compliance_check(cfg)
     print(f"  {gt:11g} | {gr:11g} | {r.eirp_dbm:21g} | {r.eirp_cap_dbm:23g} | {link_budget(cfg).snr_cell_db:15.2f} | "
           f"{link_budget(cfg, eirp_cap_dbm=r.eirp_cap_dbm).snr_cell_db:16.2f}")
-print("  (2, 6 and 10 dBi all come down to the tier's 14 dBm: the same SNR; the receive antenna moves it dB for dB)")
+print("  (one element, two, four on the transmit side all come down to the tier's 14 dBm: the same SNR; the receive antenna moves it dB for dB)")
 
 print("\nthe bundled configs as they are (the 60 GHz ones backed off to the limit, a frame every 1/30 s):")
-for name in ("radar_60g_sensing", "radar_60g_mimo", "radar_60g_x10lo", "radar_60g_dither", "radar_77g_automotive"):
+for name in ("radar_60g_sensing", "radar_60g_sensing_subarray", "radar_60g_mimo", "radar_60g_x10lo", "radar_60g_dither", "radar_77g_automotive"):
     cfg = load_config(CONFIGS / f"{name}.yaml")
     r = compliance_check(cfg)
     tx = f"{r.n_tx} TX in turn (TDM), one on at a time" if r.n_tx > 1 else "1 TX"
     if not r.applies:
-        print(f"  {name:22s} | {tx} | EIRP {r.eirp_dbm:g} dBm | not applicable: {r.why}")
+        print(f"  {name:26s} | {tx} | EIRP {r.eirp_dbm:g} dBm | not applicable: {r.why}")
     else:
-        print(f"  {name:22s} | {tx} | {r.tx_power_dbm:g} dBm backed off {r.tx_backoff_db:g} dB, EIRP {r.eirp_dbm:g} dBm | {r.tier.label}, "
+        print(f"  {name:26s} | {tx} | {r.tx_power_dbm:g} dBm backed off {r.tx_backoff_db:g} dB, EIRP {r.eirp_dbm:g} dBm | {r.tier.label}, "
               f"{r.tier.peak_eirp_limit_dbm:g} dBm | {r.verdict}")
