@@ -6,7 +6,7 @@ import json
 
 import numpy as np
 import pytest
-from conftest import REPO
+from conftest import REPO, SUBARRAY
 
 from fmcw_radar import guispec, guiutil
 from fmcw_radar.config import RadarConfig, apply_overrides, config_to_dict, load_config
@@ -55,9 +55,9 @@ def test_the_full_power_column_is_the_same_budget_at_backoff_zero():
         c0 = apply_overrides(cfg, {"frontend.tx_backoff_db": 0.0})
         st = run_statistical(c0)
         assert [r["value"] for r in fp["budget"]] == [v for _, v, _ in st.budget.as_rows()]
-        assert fp["eirp_dbm"] == 22.0 and fp["snr_cell_db"] == st.snr_cell_db
+        assert fp["eirp_dbm"] == 15.5 and fp["snr_cell_db"] == st.snr_cell_db      # one element's 3.5 dBi on 12 dBm
         k = compliance_check(c0)
-        assert fp["compliance"] == {"applies": True, "verdict": k.verdict, "compliant": False, "eirp_margin_db": pytest.approx(-8.0)}
+        assert fp["compliance"] == {"applies": True, "verdict": k.verdict, "compliant": False, "eirp_margin_db": pytest.approx(-1.5)}
     assert guiutil.full_power(apply_overrides(RadarConfig(), {"frontend.tx_backoff_db": 0.0})) is None      # nothing to compare with
     assert guiutil.run_report({**FAST, "frontend.tx_backoff_db": 0.0})["full_power"] is None
 
@@ -75,9 +75,9 @@ def test_plot_data_is_the_librarys_numbers(fast):
     lv = {r["id"]: r for r in p["levels"]}
     rows = {r["term"]: r["value"] for r in fast["report"]["budget"]}
     assert [r["id"] for r in p["levels"]] == ["tx_power", "conducted", "eirp", "p_r", "adc"]
-    assert (lv["tx_power"]["now"], lv["conducted"]["now"], lv["eirp"]["now"]) == (12.0, 4.0, 14.0)
+    assert (lv["tx_power"]["now"], lv["conducted"]["now"], lv["eirp"]["now"]) == (12.0, 10.5, 14.0)
     assert lv["p_r"]["now"] == rows["received power P_r"] and lv["adc"]["now"] == rows["signal at the ADC"]
-    assert all(r["full_power"] - r["now"] == pytest.approx(8.0) for r in p["levels"][1:]) and lv["tx_power"]["full_power"] == 12.0
+    assert all(r["full_power"] - r["now"] == pytest.approx(1.5) for r in p["levels"][1:]) and lv["tx_power"]["full_power"] == 12.0
     k = fast["report"]["compliance"]
     assert p["timing"] == {"frame_on_s": k["frame_on_s"], "frame_period_s": k["frame_period_s"], "off_time_required_s": 0.0255,
                            "off_time_have_s": pytest.approx(0.033 - k["frame_on_s"]), "window_s": 0.033}
@@ -235,16 +235,25 @@ def test_a_band_row_is_a_config_you_can_be_on():
         assert link_budget(open_, eirp_cap_dbm=k.eirp_cap_dbm).snr_cell_db == pytest.approx(r["metrics"]["snr_cell_db"], abs=1e-9)
         # the detection range is where that budget meets what the map's CFAR needs
         assert link_budget(cfg, range_m=r["detection_range_m"]).snr_cell_db == pytest.approx(r["metrics"]["snr_pd90_db"], abs=1e-6)
-    # the same sweep under a tier 6 dB higher: 6 dB more SNR; a wider sweep: resolution as 1/B
+    # the same sweep under a tier 6 dB higher: the transmitter with one element's gain has 15.5 dBm to give,
+    # so it gains the 1.5 dB it was backed off by and not 6 (the sub-array's 22 dBm takes all 6: below);
+    # a wider sweep: resolution as 1/B
     a, o = rows["57_64"], rows["57_64_outdoor_fixed"]
-    assert o["limit_dbm"] - a["limit_dbm"] == 6.0
-    assert o["metrics"]["snr_cell_db"] - a["metrics"]["snr_cell_db"] == pytest.approx(6.0, abs=1e-9)
+    assert o["limit_dbm"] - a["limit_dbm"] == 6.0 and (a["backoff_db"], o["backoff_db"]) == (pytest.approx(1.5), 0.0)
+    assert (a["eirp_dbm"], o["eirp_dbm"], o["full_power_eirp_dbm"]) == (pytest.approx(14.0), pytest.approx(15.5), pytest.approx(15.5))
+    assert o["metrics"]["snr_cell_db"] - a["metrics"]["snr_cell_db"] == pytest.approx(1.5, abs=1e-9)
     assert rows["current"]["metrics"]["range_res_m"] / a["metrics"]["range_res_m"] == pytest.approx(7.0 / 4.0, rel=1e-9)
     # the transmit antenna's gain stops moving the SNR once the EIRP is held to the limit; the receive antenna's moves it dB for dB
+    # (the steps go up from the configured pair: one element, then two and four times the aperture)
     ant = b["antenna"]
-    assert ant[0]["snr_at_limit_db"] == pytest.approx(ant[2]["snr_at_limit_db"], abs=1e-9) and ant[0]["tx_gain_dbi"] == ant[2]["tx_gain_dbi"] - 8
-    assert ant[4]["snr_at_limit_db"] - ant[3]["snr_at_limit_db"] == pytest.approx(4.0, abs=1e-9)
-    assert ant[2]["snr_full_power_db"] - ant[2]["snr_at_limit_db"] == pytest.approx(8.0, abs=1e-9)
+    assert [(x["tx_gain_dbi"], x["rx_gain_dbi"]) for x in ant] == [(3.5, 3.5), (6.5, 3.5), (9.5, 3.5), (3.5, 6.5), (3.5, 9.5)]
+    assert ant[0]["snr_at_limit_db"] == pytest.approx(ant[2]["snr_at_limit_db"], abs=1e-9) and ant[0]["tx_gain_dbi"] == ant[2]["tx_gain_dbi"] - 6
+    assert ant[4]["snr_at_limit_db"] - ant[3]["snr_at_limit_db"] == pytest.approx(3.0, abs=1e-9)
+    assert ant[3]["snr_at_limit_db"] - ant[0]["snr_at_limit_db"] == pytest.approx(3.0, abs=1e-9)
+    assert [x["snr_full_power_db"] - x["snr_at_limit_db"] for x in ant[:3]] == [pytest.approx(v, abs=1e-9) for v in (1.5, 4.5, 7.5)]
+    # the sub-array config's 22 dBm does take a tier 6 dB higher whole
+    sub = {r["id"]: r for r in guiutil.band_tradeoff({**FAST, **SUBARRAY})["rows"]}
+    assert sub["57_64_outdoor_fixed"]["metrics"]["snr_cell_db"] - sub["57_64"]["metrics"]["snr_cell_db"] == pytest.approx(6.0, abs=1e-9)
     assert {c["config"] for c in b["bundled"]} == {p.stem for p in (REPO / "configs").glob("*.yaml")}
     # where the rule does not apply there is no table, and the page is told why
     car = guiutil.band_tradeoff(guispec.band_switch(FAST, "77g_automotive"))

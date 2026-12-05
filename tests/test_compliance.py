@@ -18,7 +18,7 @@ import dataclasses
 
 import numpy as np
 import pytest
-from conftest import REPO
+from conftest import REPO, SUBARRAY
 
 from fmcw_radar import sources
 from fmcw_radar.config import RadarConfig, apply_overrides, config_from_dict, config_to_dict, load_config
@@ -28,7 +28,9 @@ from fmcw_radar.link import compliance as comp
 from fmcw_radar.report import report, to_markdown
 
 
-FULL = apply_overrides(RadarConfig(), {"frontend.tx_backoff_db": 0.0, "chirp.frame_period_s": None})
+#: the radar of 0.2.19, the one the check was written against: 12 dBm into 10 dBi a channel (a sub-array; conftest.SUBARRAY),
+#: no backoff, no frame period -- 22 dBm of EIRP, 8 dB over the tier that holds its sweep
+FULL = apply_overrides(RadarConfig(), {**SUBARRAY, "frontend.tx_backoff_db": 0.0, "chirp.frame_period_s": None})
 
 
 def _tier(res, name):
@@ -82,31 +84,42 @@ def test_default_config_is_compliant_at_the_limit():
     """0.2.20, the user's choice (a): keep 58-62 GHz, come down to the 14 dBm
     of the 57-64 GHz tier, declare a frame every 1/30 s.  The backoff is the
     band's ``tx_backoff_db`` and it is exactly what the limit asks of the
-    other two placeholders -- 12 + 10 - 14 = 8 dB, inside the 26 dB backoff
-    range the datasheet behind the 12 dBm quotes -- so the margin is 0.0 dB
-    and the off-time 33 - 6.4 = 26.6 ms of the 25.5 required."""
+    transmit power and the transmit antenna -- 12 + 3.5 - 14 = 1.5 dB since
+    0.2.37 (one element's sourced 3.5 dBi; 8 dB while the antenna was a
+    10 dBi placeholder), inside the 26 dB backoff range the datasheet behind
+    the 12 dBm quotes -- so the margin is 0.0 dB and the off-time
+    33 - 6.4 = 26.6 ms of the 25.5 required.  The EIRP did not move with
+    the antenna; the conducted power did (4 -> 10.5 dBm), and the receive
+    antenna took 6.5 dB off the SNR."""
     cfg = RadarConfig()
     bo = sources.frontend_placeholder("60g_sensing", "tx_backoff_db")
     pt = sources.frontend_placeholder("60g_sensing", "tx_power_dbm")
     gt = sources.frontend_placeholder("60g_sensing", "tx_gain_dbi")
     limit = sources.number("fcc15255.radar_57_64.peak_eirp_dbm").value
-    assert bo.source == "assumed" and bo.value == pytest.approx(pt.value + gt.value - limit) and bo.value == 8.0
+    assert bo.source == "assumed" and bo.value == pytest.approx(pt.value + gt.value - limit) and bo.value == 1.5
+    assert (gt.value, gt.source) == (3.5, "spec") and gt.upstream == "spec_sources:antenna60.bgt60atr24aip_aip#gain_tx_dbi_typ"
     assert "Power backoff range 26 dB" in pt.quote and 0.0 <= bo.value <= 26.0
-    assert cfg.frontend.tx_backoff_db is None and cfg.tx_conducted_dbm() == 4.0 and cfg.chirp.frame_period_s == pytest.approx(1.0 / 30.0)
+    assert cfg.frontend.tx_backoff_db is None and cfg.tx_conducted_dbm() == 10.5 and cfg.chirp.frame_period_s == pytest.approx(1.0 / 30.0)
     res = compliance_check(cfg)
-    assert res.tx_power_dbm == 12.0 and res.tx_backoff_db == 8.0 and res.conducted_dbm == 4.0 and res.eirp_dbm == 14.0
+    assert res.tx_power_dbm == 12.0 and res.tx_backoff_db == 1.5 and res.conducted_dbm == 10.5 and res.eirp_dbm == 14.0
     g = res.tier
     assert res.governing == "radar_57_64" and g.eirp_margin_db == pytest.approx(0.0) and g.power_ok and g.compliant is True
     assert g.off_time == "met" and g.off_time_have_s == pytest.approx(26.6e-3) and g.off_time_required_s == 0.0255
     assert res.eirp_cap_dbm == 14.0 and res.verdict == "EIRP within the limit (margin +0.0 dB); off-time met (26.60 ms of the 25.5 ms required)"
-    assert res.sources == {"tx_power_dbm": "spec", "tx_backoff_db": "assumed", "tx_gain_dbi": "assumed", "band": "spec"}
+    assert res.sources == {"tx_power_dbm": "spec", "tx_backoff_db": "assumed", "tx_gain_dbi": "spec", "band": "spec"}
     # the cap does nothing to a radar already at it: the two columns of the budget are the same number
     assert link_budget(cfg, eirp_cap_dbm=res.eirp_cap_dbm).snr_cell_db == link_budget(cfg).snr_cell_db
-    assert link_budget(cfg).snr_cell_db == pytest.approx(link_budget(FULL).snr_cell_db - 8.0, abs=1e-9)
-    assert link_budget(cfg).snr_cell_db == pytest.approx(43.34, abs=0.01)
-    # the default tier is still there and still 4 dB (EIRP) and 14 dB (conducted) short of it: the 57-64 GHz tier is the one that carries it
+    full = link_budget(apply_overrides(cfg, {"frontend.tx_backoff_db": 0.0}))
+    assert full.eirp_dbm == 15.5 and link_budget(cfg).snr_cell_db == pytest.approx(full.snr_cell_db - 1.5, abs=1e-9)
+    assert link_budget(cfg).snr_cell_db == pytest.approx(36.84, abs=0.01)
+    # the sub-array radar it was until 0.2.37 radiates the same 14 dBm and hears 6.5 dB more (its receive antenna)
+    old = load_config(REPO / "configs" / "radar_60g_sensing_subarray.yaml")
+    assert old == apply_overrides(cfg, SUBARRAY) and compliance_check(old).eirp_dbm == 14.0 and compliance_check(old).conducted_dbm == 4.0
+    assert link_budget(old).snr_cell_db == pytest.approx(43.34, abs=0.01) and link_budget(old).snr_cell_db == pytest.approx(link_budget(cfg).snr_cell_db + 6.5, abs=1e-9)
+    assert link_budget(old).snr_cell_db == pytest.approx(link_budget(FULL).snr_cell_db - 8.0, abs=1e-9)
+    # the default tier is still there and still 4 dB (EIRP) and 20.5 dB (conducted) short of it: the 57-64 GHz tier is the one that carries it
     d = _tier(res, "radar_default")
-    assert d.eirp_margin_db == pytest.approx(-4.0) and d.conducted_margin_db == pytest.approx(-14.0)
+    assert d.eirp_margin_db == pytest.approx(-4.0) and d.conducted_margin_db == pytest.approx(-20.5)
     # one more frame a second than 31.3 and the off-time is gone, and with it the tier
     fast = compliance_check(apply_overrides(cfg, {"chirp.frame_period_s": 1.0 / 32.0}))
     assert _tier(fast, "radar_57_64").off_time == "not met" and fast.governing == "radar_default" and fast.tier.compliant is False
@@ -116,19 +129,19 @@ def test_backoff_is_a_reduction_and_reaches_everything_computed_from_the_power()
     """``tx_backoff_db`` is not a compliance-only number: the link budget and
     the leakage budget are computed at ``tx_power - tx_backoff``.  It cannot
     be negative, and an explicit ``tx_power_dbm`` is still backed off by the
-    band's 8 dB unless the backoff is set too."""
+    band's 1.5 dB unless the backoff is set too."""
     for bad in (-1.0, float("nan"), float("inf")):
         with pytest.raises(ValueError):
             apply_overrides(RadarConfig(), {"frontend.tx_backoff_db": bad})
     a, b = link_budget(RadarConfig()), link_budget(apply_overrides(RadarConfig(), {"frontend.tx_backoff_db": 3.0}))
-    assert a.inputs["tx_backoff_db"] == (8.0, "assumed") and b.inputs["tx_backoff_db"] == (3.0, "config")
-    assert b.eirp_dbm == 19.0 and b.snr_cell_db == pytest.approx(a.snr_cell_db + 5.0, abs=1e-9)
+    assert a.inputs["tx_backoff_db"] == (1.5, "assumed") and b.inputs["tx_backoff_db"] == (3.0, "config")
+    assert b.eirp_dbm == 12.5 and b.snr_cell_db == pytest.approx(a.snr_cell_db - 1.5, abs=1e-9)
     explicit = apply_overrides(RadarConfig(), {"frontend.tx_power_dbm": 10.0})
-    assert explicit.tx_conducted_dbm() == 2.0 and link_budget(explicit).eirp_dbm == 12.0
+    assert explicit.tx_conducted_dbm() == 8.5 and link_budget(explicit).eirp_dbm == 12.0
     mimo = load_config(REPO / "configs" / "radar_60g_mimo.yaml")
     lk0 = run_statistical(apply_overrides(mimo, {"chirp.n_chirps": 4, "frontend.tx_backoff_db": 0.0})).leakage
     lk8 = run_statistical(apply_overrides(mimo, {"chirp.n_chirps": 4})).leakage
-    assert lk8.p1db_margin_db - lk0.p1db_margin_db == pytest.approx(8.0, abs=1e-9)          # the leakage is 8 dB down too
+    assert lk8.p1db_margin_db - lk0.p1db_margin_db == pytest.approx(1.5, abs=1e-9)          # the leakage is 1.5 dB down too
     assert lk0.p1db_margin_db == pytest.approx(-4.0, abs=0.01) and lk8.compression_signal_db > lk0.compression_signal_db
     c77 = load_config(REPO / "configs" / "radar_77g_automotive.yaml")
     assert c77.frontend_value("tx_backoff_db") == (0.0, "assumed") and c77.tx_conducted_dbm() == c77.frontend_value("tx_power_dbm")[0]
@@ -157,7 +170,10 @@ def test_full_power_radar_is_8_db_over_and_its_frame_rate_is_capped():
     d = _tier(res, "radar_default")
     assert d.eirp_margin_db == pytest.approx(-12.0) and d.conducted_margin_db == pytest.approx(-22.0)
     assert _tier(res, "radar_57_64_outdoor").scenario == "not declared" and _tier(res, "radar_57_59p4_indoor").in_band is False
-    assert len(res.readings) == 6 and res.sources == {"tx_power_dbm": "spec", "tx_backoff_db": "config", "tx_gain_dbi": "assumed", "band": "spec"}
+    assert len(res.readings) == 6 and res.sources == {"tx_power_dbm": "spec", "tx_backoff_db": "config", "tx_gain_dbi": "config", "band": "spec"}
+    # the same transmitter into one element (the default since 0.2.37): 15.5 dBm, 1.5 dB over
+    one = compliance_check(apply_overrides(RadarConfig(), {"frontend.tx_backoff_db": 0.0, "chirp.frame_period_s": None}))
+    assert one.eirp_dbm == 15.5 and one.tier.eirp_margin_db == pytest.approx(-1.5) and "over the limit by 1.5 dB" in one.verdict
 
 
 def test_off_time_follows_the_frame_period():
@@ -295,7 +311,7 @@ def test_tdm_mimo_radiates_one_transmitter_at_a_time():
     mimo = compliance_check(mimo_cfg)
     assert mimo_cfg.mimo.n_tx == 2 and mimo.n_tx == 2 and mimo.eirp_dbm == 14.0 and mimo.frame_on_s == pytest.approx(6.4e-3)
     assert mimo.governing == "radar_57_64" and mimo.tier.eirp_margin_db == pytest.approx(0.0) and mimo.tier.compliant is True
-    assert ref["compliant"] is True and ref["tx_backoff_db"] == 8.0
+    assert ref["compliant"] is True and ref["tx_backoff_db"] == 1.5
     for name in ("radar_60g_x10lo", "radar_60g_dither"):
         got = compliance_check(load_config(REPO / "configs" / f"{name}.yaml")).as_dict()
         assert got == ref, name
@@ -379,7 +395,7 @@ def test_report_carries_the_check_and_the_second_column():
     for want in ("## Regulatory check (47 CFR 15.255(c)(2))", "| term | as configured | at the regulatory limit | unit |",
                  "| EIRP | 22.00 | 14.00 | dBm |", "**57.0-64.0 GHz, with off-time**, peak EIRP 14 dBm (source: spec)",
                  "EIRP over the limit by 8.0 dB", "frame period not declared, cannot be judged",
-                 "at least 31.90 ms, at most 31.3 frames a second", "conducted 12.0 dBm (12 dBm, source: spec, backed off 0 dB, source: config) + antenna (source: assumed)",
+                 "at least 31.90 ms, at most 31.3 frames a second", "conducted 12.0 dBm (12 dBm, source: spec, backed off 0 dB, source: config) + antenna (source: config)",
                  "What the rule leaves open, and how it is read here:"):
         assert want in md, want
     mimo = apply_overrides(load_config(REPO / "configs" / "radar_60g_mimo.yaml"), {"chirp.n_chirps": 4})
@@ -391,7 +407,7 @@ def test_report_carries_the_check_and_the_second_column():
     assert Kd["compliant"] is True and Kd["eirp_margin_db"] == pytest.approx(0.0) and Kd["snr_cell_configured_db"] == Kd["snr_cell_capped_db"]
     md_d = to_markdown(rep_d)
     for want in ("| EIRP | 14.00 | 14.00 | dBm |", "EIRP within the limit (margin +0.0 dB)", "off-time met (26.60 ms of the 25.5 ms required)",
-                 "conducted 4.0 dBm (12 dBm, source: spec, backed off 8 dB, source: assumed) + antenna (source: assumed)",
+                 "conducted 10.5 dBm (12 dBm, source: spec, backed off 1.5 dB, source: assumed) + antenna (source: spec)",
                  "frame period 33.3333 ms"):
         assert want in md_d, want
 
@@ -502,11 +518,11 @@ def test_the_module_can_be_vendored_as_it_is(tmp_path):
                  + [f"fcc15255.{t}.{f}" for t, (_, _, off, bw, cond) in comp.TIERS.items()
                     for f in ["band_low_hz", "band_high_hz", "peak_eirp_dbm"] + (["off_time_sum_min_s", "off_time_window_s", "off_time_min_run_s"] if off else [])
                     + (["max_bandwidth_hz"] if bw else []) + (["peak_conducted_dbm"] if cond else [])]}
-        got = mod.check_emission(58e9, 62e9, 12.0, 10.0, mod.frame_intervals(64, 100e-6, 100e-6), number=table.__getitem__,
-                                 tx_backoff_db=8.0, frame_period_s=1.0 / 30.0, sources={"tx_power_dbm": "spec"})
+        got = mod.check_emission(58e9, 62e9, 12.0, 3.5, mod.frame_intervals(64, 100e-6, 100e-6), number=table.__getitem__,
+                                 tx_backoff_db=1.5, frame_period_s=1.0 / 30.0, sources={"tx_power_dbm": "spec"})
     finally:
         del sys.modules["compliance_copy"]
-    want, have = compliance_check(RadarConfig()).as_dict(), got.as_dict()          # the default: 58-62 GHz, 8 dB backed off, 30 frames a second
+    want, have = compliance_check(RadarConfig()).as_dict(), got.as_dict()          # the default: 58-62 GHz, 12 dBm 1.5 dB backed off into 3.5 dBi, 30 frames a second
     assert have["sources"] == {"tx_power_dbm": "spec", "tx_backoff_db": "not stated", "tx_gain_dbi": "not stated", "band": "vendored"}
     assert have.pop("frame_on_s") == pytest.approx(want.pop("frame_on_s"), rel=1e-12)            # first start to last end, not handed in
     bare = lambda d: {**{k: v for k, v in d.items() if k != "sources"},                           # noqa: E731

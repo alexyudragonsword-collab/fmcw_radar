@@ -392,8 +392,10 @@ BAND_ROWS: tuple[dict[str, Any], ...] = (
      "scenario": "outdoor_fixed"},
 )
 
-#: the antenna-gain table of the band page: (transmit, receive) gain steps in dB around the configured pair
-ANTENNA_STEPS: tuple[tuple[float, float], ...] = ((-8.0, 0.0), (-4.0, 0.0), (0.0, 0.0), (0.0, -2.0), (0.0, 2.0))
+#: the antenna-gain table of the band page: (transmit, receive) gain steps in dB above the configured pair --
+#: that pair, then two and four times the aperture on one side at a time (the 60 GHz default is one element
+#: of the array per channel since 0.2.37, so the steps go up from it: 3.5 -> 6.5 -> 9.5 dBi)
+ANTENNA_STEPS: tuple[tuple[float, float], ...] = ((0.0, 0.0), (3.0, 0.0), (6.0, 0.0), (0.0, 3.0), (0.0, 6.0))
 
 #: the most points one sweep may ask for (each is a full statistical run)
 SWEEP_MAX_POINTS = 41
