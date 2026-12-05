@@ -70,7 +70,8 @@ def test_derived_quantities(cfg60):
 def test_sourced_fields_resolve_with_their_source(cfg60):
     v, src = cfg60.frontend_value("nf_db")
     assert src == "spec" and v == 12.0                                             # the radar chip's, through mmw60_trx's table
-    assert cfg60.frontend_value("rx_gain_dbi") == (10.0, "assumed")                # the antennas are still placeholders
+    assert cfg60.frontend_value("rx_gain_dbi") == (3.5, "spec")                    # one element of a radar chip's antenna in package (0.2.37)
+    assert cfg60.frontend_value("rx_gain_db") == (40.0, "assumed")                 # the receive gain setting is still a placeholder
     c2 = apply_overrides(cfg60, {"frontend.nf_db": 7.0})
     assert c2.frontend_value("nf_db") == (7.0, "config")
     assert cfg60.rcs_dbsm()[1] == "spec" and cfg60.oxygen_db_per_km()[1] == "derived"

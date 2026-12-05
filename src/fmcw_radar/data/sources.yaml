@@ -27,23 +27,29 @@ entries:
     quote: "Transmitter: Output power, TYP 12 dBm; Power backoff range 26 dB"
     note: "一颗雷达芯片的典型值,在芯片端口,不含天线。0.2.7 及以前是 10 dBm 的占位。mmw60_trx 自己的 PA(Psat 15 dBm)是它的假设,雷达不读。"
   60g_sensing.tx_backoff_db:
-    value: 8.0
+    value: 1.5
     unit: dB
     source: assumed
     cite: "this library's design choice (0.2.20): the transmitter backed off from its 12 dBm to the 14 dBm peak EIRP of 47 CFR 15.255(c)(2)(iii)(A), the only tier above the default one whose band holds the 58-62 GHz sweep; the datasheet the 12 dBm is read from gives a power backoff range of 26 dB"
-    note: "占位(设计取舍,不是外部的数):= tx_power_dbm + tx_gain_dbi − fcc15255.radar_57_64.peak_eirp_dbm = 12 + 10 − 14,tests/test_compliance.py 守着这个等式。发射天线增益的占位(10 dBi)变了,它要跟着变:合规的雷达 EIRP 钉在上限,变的是回退量。0.2.19 及以前没有回退,EIRP 22 dBm,超限 8 dB(用户选的选项 (a):降 EIRP,不换频段)。"
+    note: "占位(设计取舍,不是外部的数):= tx_power_dbm + tx_gain_dbi − fcc15255.radar_57_64.peak_eirp_dbm = 12 + 3.5 − 14,tests/test_compliance.py 守着这个等式。合规的雷达 EIRP 钉在上限,发射天线增益变了,变的是回退量:0.2.37 发射天线从占位 10 dBi 换成有出处的单元值 3.5 dBi,它从 8 dB 变成 1.5 dB,EIRP 仍是 14 dBm。0.2.19 及以前没有回退,EIRP 22 dBm,超限 8 dB(用户选的选项 (a):降 EIRP,不换频段)。"
   60g_sensing.tx_gain_dbi:
-    value: 10.0
+    value: 3.5
     unit: dBi
-    source: assumed
-    cite: "placeholder: a small in-package antenna / sub-array at 60 GHz; read so far: 2 dBi in package (mmw60_trx: rx60.comm_asada2011), about 12 dBi measured for an 8-element board array (Adela et al., IEEE TAP 66(10), 2018)"
-    note: "占位:天线增益是设计选择(封装内单元 2 dBi 到板上 8 元阵 12 dBi 差 10 dB,而 MIMO 阵元两者都不是),mmw60_trx 的面落地后有意没有换;对 SNR 是 1 dB 对 1 dB。"
+    source: spec
+    upstream: "spec_sources:antenna60.bgt60atr24aip_aip#gain_tx_dbi_typ"
+    cite: "Infineon BGT60ATR24AIP Datasheet V1.0 (2026-03-12), a 60 GHz radar chip with two transmit and four receive antennas in the package; read in the original by spec_sources (2026-12-01, spec_sources#66)"
+    section: "12.1 Built-in antenna specifications, Table 45"
+    quote: "Antenna performance reported in the following table are ensured by design. Typical antenna behavior is measured on Infineon reference board (Hatvan+). [...] GTX - 3.5 - dBi Antenna gain of a single TX antenna Verified by design GRX - 3.5 - dBi Antenna gain of a single RX antenna Verified by design"
+    note: "一个发射通道的天线增益:阵列里一个单元的(封装内 2 发 4 收,接收天线间距 2.50 mm ≈ λ/2),不是整阵的,也不是独占封装的单天线。0.2.37 起有出处;之前是占位 10 dBi(那相当于每通道一列 4–5 个单元的子阵,见 configs/radar_60g_sensing_subarray.yaml)。同类器件:BGT60TR13C min 2.0 / typ 3.5 / max 5.0 dBi,BGT60CUTR13AIP 接收 3.0 dBi;λ/2 格子的上限是 4.97 dBi。不是发射功率那颗 TI 芯片自己的天线。手册写明 verified by design。逐条判断见 cairn/frontend-sources.md。合规的 EIRP 钉在上限时它不影响 SNR,影响的是回退量与传导功率(泄漏跟着传导功率走)。"
   60g_sensing.rx_gain_dbi:
-    value: 10.0
+    value: 3.5
     unit: dBi
-    source: assumed
-    cite: "placeholder: same aperture as the transmit side (see tx_gain_dbi for what has been read)"
-    note: "占位:同 tx_gain_dbi。"
+    source: spec
+    upstream: "spec_sources:antenna60.bgt60atr24aip_aip#gain_rx_dbi_typ"
+    cite: "Infineon BGT60ATR24AIP Datasheet V1.0 (2026-03-12), a 60 GHz radar chip with two transmit and four receive antennas in the package; read in the original by spec_sources (2026-12-01, spec_sources#66)"
+    section: "12.1 Built-in antenna specifications, Table 45"
+    quote: "Antenna performance reported in the following table are ensured by design. Typical antenna behavior is measured on Infineon reference board (Hatvan+). [...] GTX - 3.5 - dBi Antenna gain of a single TX antenna Verified by design GRX - 3.5 - dBi Antenna gain of a single RX antenna Verified by design"
+    note: "一个接收通道的天线增益:同 tx_gain_dbi 的出处与口径(阵列里的一个单元)。对 SNR 是 1 dB 对 1 dB。0.2.37 起有出处;之前是占位 10 dBi。"
   60g_sensing.rx_gain_db:
     value: 40.0
     unit: dB

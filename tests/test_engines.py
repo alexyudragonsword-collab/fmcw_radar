@@ -163,7 +163,7 @@ def test_time_engine_switches_isolate_the_effects():
     clean = run_time(cfg, noise=False, phase_noise=False, quantise=False)
     assert clean.snr_cell_db > 100.0                                 # nothing but the tone (float64 rounding)
     q = run_time(cfg, noise=False, phase_noise=False, quantise=True)
-    assert 40.0 < q.snr_cell_db < 100.0                              # the quantiser alone (a 1 mV tone on 173 uV steps)
+    assert 35.0 < q.snr_cell_db < 100.0                              # the quantiser alone (a 0.3 mV tone on 173 uV steps: 38.9 dB)
     pn = run_time(cfg, noise=False, phase_noise=True, quantise=False)
     assert 40.0 < pn.snr_cell_db < clean.snr_cell_db                  # the LO's residual alone
 

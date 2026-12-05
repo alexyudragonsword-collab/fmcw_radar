@@ -27,7 +27,7 @@ def test_eirp_rcs_and_losses_are_linear_in_db():
                                                      "channel.extra_loss_db": 2.0}))
     assert up.pr_dbm - base.pr_dbm == pytest.approx(3.0 + 3.0 - 2.0, abs=1e-9)
     assert up.inputs["tx_power_dbm"] == (pt + 3.0, "config") and base.inputs["tx_power_dbm"] == (12.0, "spec")
-    assert base.inputs["tx_gain_dbi"][1] == "assumed"                              # the antennas are still placeholders
+    assert base.inputs["tx_gain_dbi"] == (3.5, "spec") and base.inputs["rx_gain_dbi"] == (3.5, "spec")      # one element each (0.2.37)
 
 
 def test_free_space_term_is_the_textbook_one():
@@ -84,15 +84,21 @@ def test_adc_amplitudes_are_consistent_with_the_powers():
 
 def test_the_detection_range_is_where_the_budget_meets_the_requirement():
     """A bisection on ``link_budget`` with the target moved out.  The
-    default radar (a human, 14 dBm EIRP): 28.78 m against the 12.24 dB its
-    CA-CFAR needs for Pd 0.9, 29.56 m against the 11.75 dB of a known noise
-    level (the number jcas60 extrapolated from the report by hand).  Held to
-    a lower EIRP it is nearer by the fourth root; a target too weak at the
-    nearest range asked has none."""
+    default radar (a human, 14 dBm EIRP, one 3.5 dBi element on receive):
+    20.09 m against the 12.24 dB its CA-CFAR needs for Pd 0.9, 20.64 m
+    against the 11.75 dB of a known noise level.  With the 10 dBi sub-array
+    it had as a placeholder until 0.2.37 it is 28.78 and 29.56 m (the
+    number jcas60 extrapolated from the report by hand): 6.5 dB of receive
+    gain are a factor 10^(6.5/40) in range, a little less for the oxygen on
+    the longer way.  Held to a lower EIRP it is nearer by the fourth root;
+    a target too weak at the nearest range asked has none."""
     cfg = RadarConfig()
     r = detection_range_m(cfg, 12.24)
-    assert r == pytest.approx(28.78, abs=0.01) and link_budget(cfg, range_m=r).snr_cell_db == pytest.approx(12.24, abs=1e-6)
-    assert detection_range_m(cfg, snr_for_pd(0.9, 1e-4)) == pytest.approx(29.56, abs=0.01)
+    assert r == pytest.approx(20.09, abs=0.01) and link_budget(cfg, range_m=r).snr_cell_db == pytest.approx(12.24, abs=1e-6)
+    assert detection_range_m(cfg, snr_for_pd(0.9, 1e-4)) == pytest.approx(20.64, abs=0.01)
+    old = load_config("configs/radar_60g_sensing_subarray.yaml")
+    assert detection_range_m(old, 12.24) == pytest.approx(28.78, abs=0.01) and detection_range_m(old, snr_for_pd(0.9, 1e-4)) == pytest.approx(29.56, abs=0.01)
+    assert 0.97 * 10.0 ** (6.5 / 40.0) < detection_range_m(old, 12.24) / r < 10.0 ** (6.5 / 40.0)
     assert detection_range_m(cfg, 12.24) < detection_range_m(cfg, 6.24) < detection_range_m(cfg, 0.24)
     cap = compliance_check(cfg).eirp_cap_dbm - 6.0
     near = detection_range_m(cfg, 12.24, eirp_cap_dbm=cap)
@@ -106,30 +112,31 @@ def test_where_the_transmitters_take_turns_a_look_has_a_share_of_the_chirps():
     """The requirement is per look.  With two transmitters in turn each
     virtual channel's Doppler FFT has half the chirps: the look is 3 dB
     under the budget's cell, and the range is where *that* meets it --
-    36.3 m on the bundled MIMO config, not the 43.2 m the cell's SNR gives."""
+    25.5 m on the bundled MIMO config, not the 30.3 m the cell's SNR gives
+    (36.3 and 43.2 m while its antennas were the 10 dBi placeholders)."""
     cfg = load_config("configs/radar_60g_mimo.yaml")
     assert cfg.mimo.n_tx == 2
     need = rpt.build(cfg)["detection"]["range_at_pd"]["snr_required_db"]
     r = detection_range_m(cfg, need)
     assert link_budget(cfg, range_m=r).snr_cell_db - 10.0 * math.log10(2.0) == pytest.approx(need, abs=1e-6)
-    assert r == pytest.approx(36.3, abs=0.1) and r * 10.0 ** (10.0 * math.log10(2.0) / 40.0) == pytest.approx(43.2, abs=0.2)
+    assert r == pytest.approx(25.5, abs=0.1) and r * 10.0 ** (10.0 * math.log10(2.0) / 40.0) == pytest.approx(30.3, abs=0.2)
 
 
 def test_the_report_says_how_far_and_what_stops_it():
     """``detection.range_at_pd``: the SNR-limited range, the IF band's, the
     nearer of the two and its name.  The default radar is stopped by its IF
-    band at 14.99 m with SNR to spare out to 28.78 m; a weak target is
+    band at 14.99 m with SNR to spare out to 20.09 m; a weak target is
     stopped by the SNR."""
     rep = rpt.build(apply_overrides(RadarConfig(), {"lo.engine": "response"}))
     rp = rep["detection"]["range_at_pd"]
     assert (rp["pd"], rp["n_looks"], rp["limited_by"]) == (0.9, 1, "if_band") and rp["pfa"] == rep["detection"]["pfa"]
     assert rp["snr_required_db"] == rep["cfar"]["snr_pd90_db"] == pytest.approx(12.24, abs=0.01)
-    assert rp["snr_limited_range_m"] == detection_range_m(RadarConfig(), rp["snr_required_db"]) == pytest.approx(28.78, abs=0.01)
+    assert rp["snr_limited_range_m"] == detection_range_m(RadarConfig(), rp["snr_required_db"]) == pytest.approx(20.09, abs=0.01)
     assert rp["if_band_range_m"] == RadarConfig().max_range_m == pytest.approx(14.99, abs=0.01) and rp["range_m"] == rp["if_band_range_m"]
     assert "CA-CFAR" in rp["criterion"] and "the LO's noise floor" in rp["not_included"]
     md = rpt.to_markdown(rep)
     assert "How far at Pd 0.9" in md and "reaches **14.99 m**, limited by the IF band" in md
     weak = rpt.build(apply_overrides(RadarConfig(), {"lo.engine": "response", "target.kind": "custom", "target.rcs_dbsm": -30.0}))
     wp = weak["detection"]["range_at_pd"]
-    assert wp["limited_by"] == "snr" and wp["range_m"] == wp["snr_limited_range_m"] == pytest.approx(9.40, abs=0.01)
-    assert "reaches **9.40 m**, limited by the SNR" in rpt.to_markdown(weak)
+    assert wp["limited_by"] == "snr" and wp["range_m"] == wp["snr_limited_range_m"] == pytest.approx(6.50, abs=0.01)
+    assert "reaches **6.50 m**, limited by the SNR" in rpt.to_markdown(weak)

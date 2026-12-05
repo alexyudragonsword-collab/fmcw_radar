@@ -301,7 +301,7 @@ def test_a_sweep_runs_as_a_job_and_a_point_can_be_taken(page):
     assert cells == [[f"{p['x']:g}", f"{p['metrics']['snr_cell_db']:.2f}"] for p in ref["points"]]
     # a value the config refuses is a cross with the schema's sentence, not a number
     page.select_option("[data-sw=path]", "frontend.tx_backoff_db")
-    for k, v in (("lo", "-2"), ("hi", "2"), ("points", "3")):
+    for k, v in (("lo", "-1"), ("hi", "1"), ("points", "3")):
         page.fill(f"[data-sw={k}]", v)
         page.press(f"[data-sw={k}]", "Enter")
     page.click("[data-act=sweeprun]")
@@ -312,8 +312,9 @@ def test_a_sweep_runs_as_a_job_and_a_point_can_be_taken(page):
     page.click(".swtbl tbody tr:last-child [data-act=usepoint]")
     page.wait_for_selector(".pnav a.on[data-page=workbench]")
     _settled(page)
-    assert page.evaluate("document.querySelector('[data-path=\"frontend.tx_backoff_db\"]').value") == "2"
-    assert "EIRP 20.0 / 14 dBm" in page.evaluate("document.querySelector('.kpi .d').textContent") and _tile(page, 0) != "通过"
+    # (1 dB of backoff where one element's 3.5 dBi on 12 dBm takes 1.5: 14.5 dBm, half a dB over)
+    assert page.evaluate("document.querySelector('[data-path=\"frontend.tx_backoff_db\"]').value") == "1"
+    assert "EIRP 14.5 / 14 dBm" in page.evaluate("document.querySelector('.kpi .d').textContent") and _tile(page, 0) != "通过"
     # the sweep on screen was made from other settings now, and says so
     _go(page, "sweep")
     assert "上一组参数" in page.evaluate("document.querySelector('.sp-page h2').textContent")

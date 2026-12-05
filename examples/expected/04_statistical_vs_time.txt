@@ -2,9 +2,9 @@ cell SNR, 32 chirps, three ranges (statistical 'expected': the radar equation le
 scalloping at the target's fractional bins, over the thermal floor plus the LO's residual noise averaged
 over the band -- what the time engine's map-wide noise estimate sees):
   range [m] | radar equation [dB] | on the grid [dB] | expected [dB] | time engine [dB] | difference [dB]
-          2 |               56.33 |            55.16 |         54.96 |            55.05 |           +0.09
-          5 |               40.33 |            39.21 |         39.06 |            39.03 |           -0.03
-         10 |               28.14 |            26.99 |         26.74 |            26.66 |           -0.08
+          2 |               49.83 |            48.66 |         48.57 |            48.65 |           +0.08
+          5 |               33.83 |            32.71 |         32.57 |            32.67 |           +0.09
+         10 |               21.64 |            20.49 |         20.25 |            20.09 |           -0.16
 
 phase-noise floor around the target at 5 m, Blackman window, 64 chirps averaged, +-5 bins:
   offset [m] | closed form [dBc/bin] | measured [dBc/bin] | difference [dB]

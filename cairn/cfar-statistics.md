@@ -5,7 +5,7 @@ summary: "距离–多普勒图上的 CA-CFAR 不是教科书那个:窗与零填
 tags: [cfar, pfa, window, zero-padding, correlation, detection]
 contains: [decision, lesson, experience]
 created: "2026-11-10"
-updated: "2026-11-18"
+updated: "2026-12-05"
 related: [mimo-angle, architecture-invariants]
 authoring_mode: ai_generated
 ---
@@ -95,6 +95,11 @@ authoring_mode: ai_generated
   (回退前后鬼目标 SNR 之差 7.85–7.99 dB,原来一律 7.88)。LO 噪声主导的场景动得多:角反射器满功率、32 chirp、TDC 抖动 0,目标每 look 61.9 → 74.4 dB(时域读 75.1),
   视野内鬼目标脚下的底 −61.0 … −61.9 dBc(时域图 −62.8 … −64.2),SNR 21.5 … 25.7 dB(时域 23.6 … 28.1);原来的写法给 22.4 … 25.8,差不多——
   旧的目标 SNR 里用的全图平均相噪底,恰好就是鬼目标脚下的那个底;错的是目标自己的 SNR,不是鬼目标的。开了高通两者才真的分开。两引擎的对照在 `tests/test_map_levels.py`。
+- **0.2.37,天线从占位各 10 dBi 换成单元的 3.5 dBi**(`cairn/frontend-sources.md`):EIRP 不变,接收少 6.5 dB,目标又离噪底近了 6.5 dB。默认每 look 43.09 → 36.59 dB,
+  鬼目标电平不变,SNR −3.0 … −0.7 dB(视野内三个 Pd 0.003 / 0.003 / 0.001),**每帧 0.007 个**;dither 1 / 2 / 3 LSB 0.0002 / 0.0005 / 0;32 chirp 0.002;满功率(EIRP 15.5 dBm)0.014;
+  `radar_60g_mimo` 0.004,`radar_60g_x10lo` 0.018。示例 00 主瓣外 17 格(期望仍是 10.5 个噪声虚警格),示例 05 四目标帧 89 格。上面各条的"0.18""2.75""1.40 / 0.026"是 10 dBi
+  (现在的 `configs/radar_60g_sensing_subarray.yaml`)回退 / 满功率的数,测试钉在那一档上(`conftest.SUBARRAY`)。`radar_60g_mimo` 在 10 dBi 的电平上重量是 0.59,不是上面的 0.79(差在哪一版未核实)。
+  同一件事第三次:鬼目标"看不到了"都是目标变弱了,不是杂散变小了。
 - 更正记录:0.2.4 的数(人体 0.03、0 dBsm 2.78 对时域 2.00、车 5 对 5)用的是 noise=False 单 ramp 的不抖动图样(−45 dBc);2026-11-11 那条更正里写的"1 ps 时约 −61 dBc"
   读的是那一行噪声的极大值,不是杂散——相干搜索给的是 −55 dBc,换了位置。
 - **坑(contains:示例 00 主瓣外的 12 个格不是量化杂散)**:0.1.x 起示例 00 把主瓣外的过阈格标成"逐周期引擎的量化杂散"。64 chirp 帧期望 10.5 个噪声虚警格

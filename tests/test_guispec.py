@@ -363,7 +363,7 @@ def test_the_high_pass_alone_is_in_both_engines():
 
 def test_a_number_edited_on_the_page_is_assumed():
     t0 = g.tags({})
-    assert t0["frontend.tx_power_dbm"] == "spec" and t0["frontend.tx_gain_dbi"] == "assumed" and t0["channel.oxygen_db_per_km"] == "derived"
+    assert t0["frontend.tx_power_dbm"] == "spec" and t0["frontend.rx_gain_db"] == "assumed" and t0["channel.oxygen_db_per_km"] == "derived"
     assert set(t0) == {c.path for c in CONTROLS if c.source}                     # design decisions carry no tag
     t = g.tags({"frontend.tx_power_dbm": 10.0, "frontend.nf_db": 12.0, "target.range_m": 9.0})
     assert t["frontend.tx_power_dbm"] == "assumed" and t["frontend.nf_db"] == "spec" and "target.range_m" not in t

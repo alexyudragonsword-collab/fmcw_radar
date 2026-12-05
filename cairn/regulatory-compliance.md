@@ -5,7 +5,7 @@ summary: "发射端的规管检查(0.2.19,`link/compliance.py`):47 CFR §15.255(
 tags: [regulatory, eirp, fcc, spec_sources, link-budget, frame-rate]
 contains: [decision, lesson, experience]
 created: "2026-11-18"
-updated: "2026-11-18"
+updated: "2026-12-05"
 related: [frontend-sources, architecture-invariants]
 authoring_mode: ai_generated
 ---
@@ -38,6 +38,32 @@ authoring_mode: ai_generated
 - 76–81 GHz 不在本节(57–71 GHz)里:77 GHz 档的检查回答"不适用",不套 60 GHz 的限值。
 
 ## 当前结论(`tests/test_compliance.py`、示例 09)
+
+**0.2.37:天线从占位各 10 dBi 换成单元的 3.5 dBi(`spec`,判断见 `cairn/frontend-sources.md`"天线增益"一节)。** 合规的结论不动——余量 +0.0 dB,治理档、帧周期、关断都照旧;
+跟功率走的数动了。下面各条是 0.2.19 / 0.2.20 写下的,数是天线各 10 dBi 时的(那个雷达现在是 `configs/radar_60g_sensing_subarray.yaml`,逐位可复现),按这张表读:
+
+| 量 | 0.2.20–0.2.36(10 dBi) | 0.2.37 起的默认(3.5 dBi) |
+|---|---:|---:|
+| 回退量(占位等式 12 + G_tx − 14)/ 传导功率 | 8 dB / 4 dBm | 1.5 dB / 10.5 dBm |
+| EIRP / 余量 | 14 dBm / +0.0 dB | 不变 |
+| 满功率的 EIRP / 超限 | 22 dBm / 8.0 dB | 15.5 dBm / 1.5 dB |
+| 5 m 人体格点 SNR(合规 / 满功率) | 43.34 / 51.34 dB | 36.84 / 38.34 dB |
+| IF 带限的 15 m 处 | 24.0 dB | 17.5 dB |
+| 泄漏在接收端 / 对带外压缩点 | −16 dBm / 低 4 dB | −9.5 dBm / 高 2.5 dB |
+| 鬼目标每帧 | 0.18 | 0.007 |
+| 帧率超了退到默认档(10 dBm、传导 −10 dBm):EIRP 超 / 传导超 | 4 dB / 14 dB | 4 dB / 20.5 dB |
+| 按 SNR 的最远距离(默认 / MIMO / −30 dBsm 目标) | 28.78 / 36.3 / 9.40 m | 20.09 / 25.5 / 6.50 m |
+| 频段表上限下的 SNR(58–62 / 57–59.4 室内 / 57–61.56 / 57–64 / 57–64 室外) | 43.34 / 49.60 / 49.44 / 43.27 / 49.27 dB | 36.84 / 38.60 / 38.44 / 36.77 / 38.27 dB |
+| 频段表的探测距离 | 28.7–40.5 m | 20.0–22.2 m |
+| 发射天线在 14 dBm 上限下不起作用的那一组 | 2 / 6 / 10 dBi 都是 43.34 dB | 3.5 / 6.5 / 9.5 dBi 都是 36.84 dB |
+| 接收天线 1 dB 对 1 dB | 8 / 10 / 12 dBi → 41.34 / 43.34 / 45.34 dB | 3.5 / 6.5 / 9.5 dBi → 36.84 / 39.84 / 42.84 dB |
+
+**两条判断跟着变了(更正,contains:lesson)**:
+- 下面写"默认的 58–62 GHz 在这张表里是最吃亏的一行""57–61.56 GHz 那一行 SNR 高 6 dB"。对单元天线的发射机,**20 dBm 的三档够不着**:满功率 12 + 3.5 = 15.5 dBm,比上限低 4.5 dB,
+  换到那三档只多回退掉的 1.5 dB(加上频段间氧气与带宽的零头:38.3–38.6 对 36.8 dB)。帧率上限翻倍多、57–61.56 多 0.56 GHz 带宽仍然成立;"SNR 高 6 dB"要 ≥ 8 dBi 的发射天线才拿得到。
+- 下面写"天线增益的不确定,在合规的雷达上只剩接收侧"。这只对 EIRP 被钉住的档成立(14 dBm 的档,发射天线 ≥ 2 dBi)。发射侧的增益没有消失,它变成了回退量:
+  同样的 EIRP,天线小 6.5 dB 就要多 6.5 dB 的传导功率,泄漏和接收机的压缩跟的正是它(开泄漏的配置 SNR 代价 0.02 → 0.65 dB,见 `cairn/frontend-sources.md`)。
+  0.2.19 写这条时只看了 SNR 一列,没有把"回退量动了以后泄漏那几项往哪边动"算出来;0.2.37 换数之前先写了预期(同一节),这一项是其中之一。
 
 - **默认配置合规,余量 +0.0 dB(0.2.20,contains:decision)。** 用户看了下面的取舍表选了"降 EIRP、不换频段":58–62 GHz 不动,发射机从手册的 12 dBm 回退 8 dB 到 4 dBm,
   经 10 dBi 的占位天线 EIRP 14 dBm = `radar_57_64` 的上限;帧周期声明为 1/30 s,最坏的 33 ms 里关断 33 − 6.4 = 26.6 ms(要求 25.5)。判定:"EIRP within the limit (margin +0.0 dB); off-time met"。
@@ -127,10 +153,11 @@ authoring_mode: ai_generated
 - `link.detection_range_m(cfg, snr_req_db, eirp_cap_dbm=None)`:目标往外移,一个 look 的 SNR 落到给定值的距离(对 `link_budget` 二分,0.5–5000 m;最近处就不够时返回 0.0)。
   原来示例 09 和界面的频段表各有一份同样的二分,现在都读它。
 - 报告的 `detection.range_at_pd`:`snr_required_db`(图上 CA-CFAR Pd 0.9 要的每 look SNR,即 `cfar.snr_pd90_db`)、`snr_limited_range_m`、`if_band_range_m`、
-  `range_m`(两者取近)、`limited_by`(`snr` / `if_band`)、`criterion`、`not_included`。默认配置:SNR 限 28.78 m,IF 带宽限 14.99 m,**受 IF 带宽限制**;
-  −30 dBsm 的目标 9.40 m,受 SNR 限制。jcas60 自己按"噪声电平已知"的 11.75 dB 外推的 29.56 m,用同一个函数给出 29.56 m——差的是判据(CFAR 损失 0.49 dB),不是算法。
+  `range_m`(两者取近)、`limited_by`(`snr` / `if_band`)、`criterion`、`not_included`。默认配置:SNR 限 20.09 m(0.2.36 及以前天线各 10 dBi:28.78 m),IF 带宽限 14.99 m,**受 IF 带宽限制**;
+  −30 dBsm 的目标 6.50 m(9.40 m),受 SNR 限制。jcas60 自己按"噪声电平已知"的 11.75 dB 外推的 29.56 m,用同一个函数给出 29.56 m——差的是判据(CFAR 损失 0.49 dB),不是算法
+  (这一对是 10 dBi 时核的,子阵配置上仍是 28.78 / 29.56 m;0.2.37 的默认上同一个 11.75 dB 给 20.64 m。jcas60 对照表的 A 行取本库默认配置,默认数动了它要重新 pin)。
 - **更正(contains:pitfall)**:TDM-MIMO 下 CFAR 要的 SNR 是每 look 的,而一个 look(一个虚拟通道的距离-多普勒格)只有 1 / n_tx 的 chirp,比预算的格点 SNR 低 10 log n_tx。
-  界面频段表原来拿整格的 SNR 去比每 look 的门限,随库 MIMO 配置(2 TX)的探测距离给的是 43.2 m,应为 **36.3 m**。单通道配置不受影响(28.78 m 没变)。
+  界面频段表原来拿整格的 SNR 去比每 look 的门限,随库 MIMO 配置(2 TX)的探测距离给的是 43.2 m,应为 **36.3 m**。单通道配置不受影响(28.78 m 没变)。(都是 10 dBi 时的数;0.2.37 的默认上是 25.5 m 与 20.09 m。)
 - 它是什么、不是什么:雷达方程 + 氧气 + 每个距离自己拍频处的 IF 高通;不含某个具体距离上的格点失配、LO 相噪底、互耦、泄漏造成的接收机压缩(报告里逐项写明)。
 
 ## 占用带宽:R&O 怎么说、本库怎么量、为什么判定不动(0.2.35,fmcw_radar#46,contains:decision + lesson)
