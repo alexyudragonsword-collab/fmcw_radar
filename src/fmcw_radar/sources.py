@@ -26,6 +26,7 @@ arrived: a derived entry must name its upstream and carry its formula.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -129,6 +130,22 @@ def number(key: str) -> SourcedNumber:
 def frontend_placeholder(band: str, name: str) -> SourcedNumber:
     """The front-end placeholder ``<band>.<name>`` (source: assumed)."""
     return number(f"{band}.{name}")
+
+
+_NF_FIGURE = re.compile(r"\.nf_figure_g(\d+)_db$")
+
+
+def nf_figure(band: str) -> dict[float, SourcedNumber]:
+    """The band's noise figure read off its receiver's NF-vs-gain figure:
+    ``{receive gain [dB]: entry}``, one entry (``<band>.nf_figure_g<gain>_db``)
+    per point read -- empty for a band whose receiver has no such figure.
+    ``frontend.nf_from: figure`` reads the entry at the config's gain."""
+    out = {}
+    for key, e in _table().items():
+        m = _NF_FIGURE.search(key)
+        if m and key.startswith(band + "."):
+            out[float(m.group(1))] = e
+    return dict(sorted(out.items()))
 
 
 def all_entries() -> dict[str, SourcedNumber]:

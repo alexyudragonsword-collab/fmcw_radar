@@ -73,6 +73,7 @@ SECTIONS: list[tuple[str, str, list[dict]]] = [
         _f("frontend.rx_gain_dbi", "RX antenna gain [dBi]", "opt_float"),
         _f("frontend.rx_gain_db", "RX chain gain to the ADC [dB]", "opt_float"),
         _f("frontend.nf_db", "Noise figure [dB]", "opt_float"),
+        _f("frontend.nf_from", "Noise figure when left empty", "enum", options=["table", "figure"]),
         _f("frontend.p1db_oob_dbm", "Input P1dB ahead of the IF high-pass [dBm]", "opt_float"),
         _f("frontend.p1db_inband_dbm", "Input P1dB in band, at this gain [dBm]", "opt_float"),
         _f("frontend.rx_rapp_p", "Compression knee smoothness (Rapp p)", "opt_float"),

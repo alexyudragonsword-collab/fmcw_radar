@@ -280,7 +280,8 @@ def test_a_control_whose_condition_fails_moves_nothing():
         except ValueError:
             continue                                     # the schema refuses the edit outright (the dither's gain error without dither)
         assert _same(_see(c.seen, ctx), _see(c.seen, alt)), c.path
-    assert sorted(idle) == sorted(c.path for c in CONTROLS if c.when and c.path != "lo.dp_cal_iterations")      # offline is the default
+    # offline is the default; and an empty noise figure, behind which nf_from acts (tests/test_nf_figure.py turns it typed)
+    assert sorted(idle) == sorted(c.path for c in CONTROLS if c.when and c.path not in ("lo.dp_cal_iterations", "frontend.nf_from"))
     assert sorted(set(idle) - set(g.inert({}))) == ["lo.settle_cycles"]                                          # ... and so is event
     idle = g.inert({})
     # ... and the reason a page shows is the atom that fails
@@ -383,7 +384,7 @@ def test_a_number_edited_on_the_page_is_assumed():
 def test_spec_is_json_ready_and_the_metrics_are_in_the_report():
     s = g.spec()
     text = json.dumps(s, ensure_ascii=False)
-    assert len(s["controls"]) == len(CONTROLS) == 88 and [x["id"] for x in s["groups"]] == list(g.GROUPS)
+    assert len(s["controls"]) == len(CONTROLS) == 89 and [x["id"] for x in s["groups"]] == list(g.GROUPS)
     assert s["hidden"] == g.HIDDEN and set(s["tags"]) == {"spec", "survey", "assumed", "derived"} and "config" not in s["tags"]
     assert json.loads(text)["controls"][0]["path"] == "band.kind"
     rep = json.loads(_report(json.dumps(FAST, sort_keys=True)))

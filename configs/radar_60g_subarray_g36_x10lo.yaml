@@ -1,0 +1,56 @@
+# radar_60g_subarray_g36.yaml (the sub-array radar at 36 dB of receive gain,
+# NF 12.2 dB read off the receiver's figure) with mmw60_trx's x10 LO: the LO
+# noise is read from pllsim_wu19_x10_60p48g_floor150.yaml, as in
+# radar_60g_x10lo.yaml.  The chirp is still this library's two-point ADPLL
+# (lo.engine: event), so its quantisation stays in the error curve and is added
+# to the file's profile.  jcas60's row A (fmcw_radar#50).
+schema_version: 1
+band:
+  kind: 60g_sensing
+  center_hz: 60.0e9
+  sweep_hz: 4.0e9
+chirp:
+  shape: sawtooth
+  duration_s: 100.0e-6
+  idle_s: 0.0
+  n_chirps: 64
+  frame_period_s: 0.03333333333333333   # 30 frames a second; only the regulatory check reads it (47 CFR 15.255: at least 31.9 ms)
+lo:
+  fref_hz: 100.0e6
+  loop_bw_hz: 1.0e6
+  phase_margin_deg: 60.0
+  kdco_hz: 50.0e3
+  dp_gain: 1.0
+  dp_cal: offline
+  dp_cal_iterations: 2
+  engine: event
+  profile: vendor/mmw60/data/clock_profiles/pllsim_wu19_x10_60p48g_floor150.yaml
+frontend:
+  tx_gain_dbi: 10.0
+  rx_gain_dbi: 10.0
+  tx_backoff_db: 8.0
+  rx_gain_db: 36.0
+  nf_from: figure          # NF 12.2 dB, the figure's point at 36 dB of gain (sources.yaml: 60g_sensing.nf_figure_g36_db)
+channel:
+  extra_loss_db: 0.0
+target:
+  kind: human
+  range_m: 5.0
+  velocity_mps: 2.0
+rx:
+  if_bw_hz: 4.0e6
+  adc_fs_hz: 10.0e6
+  adc_bits: 12
+  adc_fullscale_dbm: 4.0
+processing:
+  window_range: hann
+  window_doppler: hann
+  range_pad: 4
+  doppler_pad: 1
+  cfar_guard: 2
+  cfar_train: 8
+  cfar_pfa: 1.0e-4
+sim:
+  seed: 1
+  engine: statistical
+  time_osr: 1.25
