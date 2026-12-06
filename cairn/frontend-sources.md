@@ -5,7 +5,7 @@ summary: "60 GHz 前端的数从哪来,以及接收机的两级压缩(0.2.9:两�
 tags: [frontend, sources, mmw60_trx, compression, leakage, vendor]
 contains: [decision, lesson, experience]
 created: "2026-11-12"
-updated: "2026-12-05"
+updated: "2026-12-06"
 related: [architecture-invariants, mimo-angle]
 authoring_mode: ai_generated
 ---
@@ -23,7 +23,8 @@ authoring_mode: ai_generated
   | 量 | 值 | spec_sources 的引用(0.2.10 起;0.2.8–0.2.9 是 mmw60_trx 表里同名的条目) | 原文 |
   |---|---|---|---|
   | `tx_power_dbm` | 12 dBm | `rx60.radar_iwr6843#tx_power_dbm` | TI IWR6843 手册 SWRS219F 7.9 节 |
-  | `nf_db` | 12 dB | `rx60.radar_iwr6843#nf_db` | 同上(表里的典型值) |
+  | `nf_db` | 12 dB | `rx60.radar_iwr6843#nf_db` | 同上(表里的典型值);`frontend.nf_from: figure` 时改读下一行 |
+  | `nf_figure_g<增益>_db` | 15.6 / 12.2 / 11.0 / 10.5 / 10.3 dB(30 / 36 / 40 / 44 / 48 dB 增益) | `rx60.radar_iwr6843_fig7_2#nf_db@gain_db=<增益>` | 同上,图 7-2(目读 ±0.3 dB;0.2.38) |
   | `p1db_oob_dbm` | −12 dBm | `rx60.radar_iwr6843#p1db_in_oob_dbm` | 同上,脚注 (1) |
   | `p1db_inband_dbm` | −34 dBm(40 dB 增益) | `rx60.radar_iwr6843_fig7_2#p1db_inband_dbm@gain_db=40` | 同上,图 7-2(目读 ±1 dB) |
   | `tx_rx_isolation_db` | 20 dB | `isolation.tx_rx_tue2018_no_ebg_min_db`(derived:40 − 20;0.2.9 及以前本库自己解析 `#with_ebg_db-improvement_max_db`) | Adela 等,IEEE TAP 66(10) 2018 |
@@ -164,6 +165,30 @@ authoring_mode: ai_generated
 - **lesson**:发射天线的增益被 EIRP 上限"钉住"以后并没有从问题里消失,它换了个地方出现——回退量,也就是传导功率。SNR 一列不动,泄漏、压缩、blank 那几列全动,而且方向是"天线越小越糟"。
 - 旁注:本文"经验"里记过的坑——搜索摘要把"天线增益 2.0 / 3.5 / 5.0 dBi"安到了 AN600 头上——这组数现在找到了它真正的出处:BGT60TR13C 手册的 min / typ / max(`antenna60.bgt60tr13c_aip`)。数是真的,归属当时是错的。
 
+## 噪声系数随增益:表值还是图上的点(0.2.38,fmcw_radar#50,contains:decision + lesson)
+
+- **起因**:jcas60 要子阵雷达在 36 dB 接收增益下的报告,NF 和带内 P1dB 取图 7-2 同一档的读数(12.2 dB、−30 dBm),问本库 NF 怎么进来:配置里写死(标签 `config`)还是读图。
+- **决定:读图,做成开关,默认不动**。`frontend.nf_from: table | figure`(默认 `table`):`table` 是表里的典型值 12 dB,任何增益都是它;`figure` 读 config 那一档增益在图上的点,
+  五条 `60g_sensing.nf_figure_g<增益>_db`(`spec`,各带 `upstream:`),报告里标 `spec` 不标 `config`。不在五个读数点上的增益、没有这张图的频段(77 GHz)在载入时拒绝——**不插值**:
+  图上 30–36 dB 一段 NF 掉 3.4 dB,中间怎么走没有读数。带内 P1dB 本来就按每 dB 增益降 1 dB 折算,36 dB 处折出 −30 dBm,正是图上那一档的读数(五档都对得上,测试守着)。
+  配置里写了 `nf_db` 就是配置自己的数(标签 `config`),开关让位——和其它前端字段一样;页面上此时把开关置灰,增益不在读数点上时把 `figure` 一项置灰。
+- **为什么默认仍是表值**:同一颗芯片在 40 dB 增益处图上 11.0、表里 12 dB,原文没解释这 1 dB(表值可能是全温 / 全通道的典型,图是一条曲线);表值较保守,默认换成图值要动默认的数,没有理由先动。
+- **三份随库配置**(都是子阵配置 + 具名字段,`tests/test_nf_figure.py` 守着):`radar_60g_subarray_g36`(本库自己的 ADPLL)、`radar_60g_subarray_g36_x10lo`(换成 mmw60_trx 的 ×10 LO,jcas60 的 A 行)、
+  `radar_60g_subarray_g36_x10lo_leakage`(再开泄漏 + 2 阶 200 kHz 高通)。指纹 2788 个旧值逐位相同,442 个新值全来自这三份。
+- **jcas60 的预期与实测,差在哪**(先试跑,再用 ADC 20 位把量化拿掉对账):
+  | 量 | jcas60 预期 | 12 位实测 | 20 位(量化拿掉) |
+  |---|---|---|---|
+  | 格点 SNR | −0.2 dB(43.34 → ~43.14) | 43.339 → 43.046(−0.29) | −0.20(NF 那 0.2 dB) |
+  | 掉 1 dB 的隔离,有高通 | 不变 | 12.386 → 12.894(+0.51) | 11.910 → 11.910 |
+  | 掉 1 dB 的隔离,无高通 | 约 −4 dB | 34.385 → 30.892(−3.49) | 33.908 → 29.903(−4.005) |
+  | ADC 处的回波 / 泄漏 | −4 dB | −4.0 / 裕量 +4.0 | 同 |
+  差都在 ADC 量化:增益低 4 dB,热噪声在 ADC 处也低 4 dB,离量化底近了,量化份额 0.068 → 0.161 dB。
+  ×10 LO 的 SNR 与本库 ADPLL 相同(43.046;look 42.843 对 42.800,鬼目标 0.454 对 0.157 / 帧)。
+- **两引擎的差**(示例 00 的口径,时域读数对统计"格点上的期望"):子阵 +0.03、36 dB +0.04、×10 LO 36 dB **+0.10 dB**。开泄漏那份时域的最强峰是 0.028 m 的泄漏残余,
+  这一行不适用(与 `radar_60g_sensing_leakage` 相同;1 dB 内的对照只在线性 + 高斯下成立)。
+- **坑(contains:一个让配置载入失败的互斥)**:第一版让 `nf_from: figure` 与写了 `nf_db` 互斥(载入时拒绝)。页面上开着 `figure` 时敲一个 NF,整份配置载入失败、标签都算不出来——
+  `tests/test_nf_figure.py` 的标签断言先红了。改成"写了就是配置自己的、开关让位"(`WHEN` 里声明),与其它字段的规矩一致。
+
 ## 膝部有了出处(0.2.36,spec_sources#65,contains:decision + lesson)
 
 - **原来**:两级的膝部 `rx_rapp_p` 是占位 2,"没有读到过接收机的 AM/AM 形状"。本节上面"数"那几条都是 p = 2 时量的,保留作对照。
@@ -202,5 +227,5 @@ authoring_mode: ai_generated
   两条都是对着 PDF 才发现的,第一条还被 mmw60_trx 转引进了它的表(后来删了)。数和"哪份文档说的"都要对原文;没对之前不要拿它下结论(当时已经写了"占位偏高")。
 - **坑(contains:"不加 EBG 的隔离度"没有整机实测)**:摘要说"40 dB,比不加好 15–20 dB",读起来像两个实测相减。正文:没有不加 EBG 的整机样机,那条曲线是仿真(21–27 dB);
   不加 EBG 的实测只有天线级(21–28 dB)。取 20 dB 与 mmw60_trx 一致,比读到的范围低 1 dB。
-- 没做的在 ROADMAP:NF 不随增益变(图 7-2 上 40 dB 增益是 11.0 dB,用的是表值 12);天线增益 0.2.37 有了出处,留下的是它的范围与"不是本库那颗芯片的"(ROADMAP"等上游"#1);77 GHz 一档全是占位。
+- 没做的在 ROADMAP:NF 默认仍取表值 12 dB 不随增益变(**0.2.38 更正**:可以读图了,`frontend.nf_from: figure`,见上面"噪声系数随增益"一节;默认没换,图上 40 dB 增益是 11.0 dB,原文没解释差的 1 dB);天线增益 0.2.37 有了出处,留下的是它的范围与"不是本库那颗芯片的"(ROADMAP"等上游"#1);77 GHz 一档全是占位。
   (0.2.8 时这里还写着"时域引擎不建模压缩",0.2.9 做了,见上一节。)

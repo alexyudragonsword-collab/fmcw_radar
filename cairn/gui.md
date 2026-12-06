@@ -32,7 +32,7 @@ authoring_mode: ai_generated
 
 ## P1:`guispec.py`(只描述,不算物理)
 
-- **控件就是配置字段**:清单取自 `config/form.py` 的 `SECTIONS`(`tests/test_config.py` 早就让它与 schema 双向一致),88 个控件 + 1 个 `HIDDEN`。
+- **控件就是配置字段**:清单取自 `config/form.py` 的 `SECTIONS`(`tests/test_config.py` 早就让它与 schema 双向一致),88 个控件 + 1 个 `HIDDEN`(0.2.38 起 89 个:多了 `frontend.nf_from`)。
   guispec 在上面加页面要的东西:中英文标签(`ZH` / 表单自己的英文标签去掉方括号单位与括号说明)、显示单位与换算(`scale`)、显示范围与步进(`RANGES`,只管显示,合法性仍由配置层判)、
   常用 34 个(`COMMON`,展开显示)、分组(`GROUPS` = 表单的 13 段)。
 - **默认值读出来,不手填**:`Control.default` 是 `RadarConfig()` 的值;测试要求"表单全取默认"与"空表单"都构造出 `RadarConfig()`,五个随库配置经表单往返不变。
@@ -42,8 +42,8 @@ authoring_mode: ai_generated
 - **标签规则(contains:decision)**:`tags(values)` 给页面显示的标签——字段留空或填的正是来源表的那个数 → 来源表的标签;填了别的数 → `assumed`(界面上改的是设计取舍,不是引文)。
   没有占位数的控件是设计决定,不带标签。库的报告对配置里显式给的值标 `config`,页面不显示这个词。`values_to_config(canonical=True)` 把"填了来源表原数"的字段写回留空:
   往字段里敲 12(占位就是 12)什么都不变,配置逐值相等,哈希也就不变。
-- **`when`:控件在什么设置下才起作用**(27 个控件)。原子是 `{path, op, value}`,`op` ∈ `in` / `gt` / `set`,全部成立才算。`inert(values)` 返回此刻不起作用的控件和没满足的那几条,
-  页面据此置灰并写原因。`CHOICE_WHEN` 管选项,从两头声明同一对:`lo.dp_cal: online` 要 `lo.engine` 不是 response,`lo.engine: response` 要 `lo.dp_cal` 不是 online;
+- **`when`:控件在什么设置下才起作用**(27 个控件;0.2.38 起 28 个,`frontend.nf_from` 要 `nf_db` 留空——它是唯一一个在默认设置下就起作用的,拨动测试的"默认下全部不起作用"那条把它除外)。原子是 `{path, op, value}`,`op` ∈ `in` / `gt` / `set`,全部成立才算。`inert(values)` 返回此刻不起作用的控件和没满足的那几条,
+  页面据此置灰并写原因。`CHOICE_WHEN` 管选项,从两头声明同一对:`lo.dp_cal: online` 要 `lo.engine` 不是 response,`lo.engine: response` 要 `lo.dp_cal` 不是 online;`frontend.nf_from: figure` 要 60 GHz 档、`rx_gain_db` 留空或是图上的五档之一(0.2.38;只从这一头声明,频段与增益不必反过来置灰,换频段时 `band_switch` 把它退回 `table`);
   `refused_choices(values)` 给出此刻该在菜单里置灰的选项。
 - **配置层拒绝的,页面原样显示**:`values_to_config` 走读 YAML 的那条路,schema 不收的改动抛它自己的 `ValueError`,那句话就是页面放在控件旁边的提示
   (比如"2 个虚拟阵元配 Hann:换 rect / hamming,或至少 3 个虚拟阵元")。页面不重写合法性判断。

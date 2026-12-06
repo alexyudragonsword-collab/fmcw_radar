@@ -4,6 +4,23 @@
 
 ---
 
+## [0.2.38] — 2026-12-06 — 噪声系数可以按接收增益读图(`frontend.nf_from`);jcas60 要的三份 36 dB 子阵配置;默认的数不动
+
+- **`frontend.nf_from: table | figure`**(默认 `table`,默认配置逐位不变):`figure` 时留空的 `nf_db` 取 TI IWR6843 手册图 7-2 上 config 那一档增益的读数——
+  五条新的来源条目 `60g_sensing.nf_figure_g<增益>_db`(30 / 36 / 40 / 44 / 48 dB → 15.6 / 12.2 / 11.0 / 10.5 / 10.3 dB,`spec`,
+  经 spec_sources `rx60.radar_iwr6843_fig7_2#nf_db@gain_db=<增益>`;pin 仍是 `7340e8e`)。报告里 NF 标 `spec`。**不插值**:别的增益、没有这张图的频段(77 GHz)载入时拒绝;
+  写了 `nf_db` 就是配置自己的数,开关让位。带内 P1dB 照旧按每 dB 增益降 1 dB 折算,五档都正好落在同一张图的读数上。界面:多一个下拉,`figure` 不可用时置灰,写了 NF 时开关置灰。
+- **三份随库配置**(fmcw_radar#50,jcas60 的对照表要的;都是 `radar_60g_sensing_subarray.yaml` 加具名字段):
+  `radar_60g_subarray_g36`(接收增益 36 dB + NF 读图 12.2 dB)、`radar_60g_subarray_g36_x10lo`(再换 mmw60_trx 的 ×10 LO:jcas60 的 A 行)、
+  `radar_60g_subarray_g36_x10lo_leakage`(再开泄漏 + 2 阶 200 kHz 高通)。格点 SNR 43.34 → 43.05 dB(×10 LO 相同,开泄漏 43.01),按 SNR 的距离 28.78 → 28.32 m(仍被 IF 带宽卡住),
+  鬼目标 0.184 → 0.157(×10 LO 0.454)/ 帧;开泄漏:有高通掉 1 dB 的隔离 12.39 → 12.89 dB,无高通 34.39 → 30.89 dB,ADC 裕量 +4 dB。
+- **与 jcas60 预期的差都在 ADC 量化**:增益低 4 dB,热噪声在 ADC 处也低 4 dB,量化份额 0.068 → 0.161 dB。ADC 20 位时 SNR 正好 −0.20 dB(NF 那 0.2)、无高通的隔离正好 −4.0 dB、有高通不变。
+- 两引擎的差(示例 00 的口径)在 ×10 LO 的 36 dB 配置上 +0.10 dB。
+- 指纹:2788 个旧值逐位相同,新增 442 个(三份新配置)。来源表 88 → 93 条(`spec` 60 → 65),`upstream:` 64 → 69(待 spec_sources 登记)。新增 `tests/test_nf_figure.py`。
+- **下游**:jcas60 pin 本版 main 读这三份配置(fmcw_radar#50,由它验收后关)。
+
+---
+
 ## [0.2.37] — 2026-12-05 — 60 GHz 档的天线增益有了出处:收发各 10 dBi(占位)→ 3.5 dBi(阵里一个单元);默认配置的数字会动
 
 - **`60g_sensing.tx_gain_dbi` / `rx_gain_dbi` 不再是占位**:各 3.5 dBi,`spec`,读自 spec_sources 的 `antenna60.bgt60atr24aip_aip#gain_tx_dbi_typ` / `#gain_rx_dbi_typ`
