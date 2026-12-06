@@ -64,7 +64,52 @@ entries:
     cite: "TI IWR6843 / IWR6443 datasheet SWRS219F (Oct. 2018, revised Apr. 2025), a single-chip 60-64 GHz FMCW radar sensor"
     section: "7.9 RF Specification, p. 32"
     quote: "Receiver: Noise figure, 60 to 64 GHz, TYP 12 dB"
-    note: "表里的典型值。同一节图 7-2 上 NF 随增益变(30 / 40 / 48 dB 增益时目读 15.6 / 11.0 / 10.3 dB);这里取表值,不随 rx_gain_db 变。0.2.7 及以前是 10 dB 的占位。"
+    note: "表里的典型值,frontend.nf_from: table(默认)时读它,不随 rx_gain_db 变。同一节图 7-2 上 NF 随增益变:frontend.nf_from: figure 时改读下面 nf_figure_g<增益>_db 里 config 那一档的值(0.2.38)。两处对不上——图上 40 dB 增益是 11.0 dB、最高增益 10.3 dB,表里写 12 dB——原文没有解释,默认仍取表值(较保守的那个)。0.2.7 及以前是 10 dB 的占位。"
+  60g_sensing.nf_figure_g30_db:
+    value: 15.6
+    unit: dB
+    source: spec
+    upstream: "spec_sources:rx60.radar_iwr6843_fig7_2#nf_db@gain_db=30"
+    cite: "TI IWR6843 / IWR6443 datasheet SWRS219F (Oct. 2018, revised Apr. 2025), a single-chip 60-64 GHz FMCW radar sensor"
+    section: "7.9 RF Specification, Figure 7-2. Noise Figure, In-band P1dB vs Receiver Gain"
+    quote: "Figure 7-2 shows variations of noise figure and in-band P1dB parameters with respect to receiver gain programmed."
+    note: "读图值(±0.3 dB),接收增益 30 dB 那一档的 NF。只在 frontend.nf_from: figure 且 rx_gain_db = 30 dB 时读;图上只有 30 / 36 / 40 / 44 / 48 dB 五个读数点,别的增益不插值,config 层拒绝。图上最低的增益档,NF 最高。"
+  60g_sensing.nf_figure_g36_db:
+    value: 12.2
+    unit: dB
+    source: spec
+    upstream: "spec_sources:rx60.radar_iwr6843_fig7_2#nf_db@gain_db=36"
+    cite: "TI IWR6843 / IWR6443 datasheet SWRS219F (Oct. 2018, revised Apr. 2025), a single-chip 60-64 GHz FMCW radar sensor"
+    section: "7.9 RF Specification, Figure 7-2. Noise Figure, In-band P1dB vs Receiver Gain"
+    quote: "Figure 7-2 shows variations of noise figure and in-band P1dB parameters with respect to receiver gain programmed."
+    note: "读图值(±0.3 dB),接收增益 36 dB 那一档的 NF。只在 frontend.nf_from: figure 且 rx_gain_db = 36 dB 时读;图上只有 30 / 36 / 40 / 44 / 48 dB 五个读数点,别的增益不插值,config 层拒绝。jcas60 的 A 行用的增益档(fmcw_radar#50);同一档的带内 P1dB 是 −30 dBm(p1db_inband_dbm 按每 dB 增益降 1 dB 折算出的就是图上这个读数)。"
+  60g_sensing.nf_figure_g40_db:
+    value: 11.0
+    unit: dB
+    source: spec
+    upstream: "spec_sources:rx60.radar_iwr6843_fig7_2#nf_db@gain_db=40"
+    cite: "TI IWR6843 / IWR6443 datasheet SWRS219F (Oct. 2018, revised Apr. 2025), a single-chip 60-64 GHz FMCW radar sensor"
+    section: "7.9 RF Specification, Figure 7-2. Noise Figure, In-band P1dB vs Receiver Gain"
+    quote: "Figure 7-2 shows variations of noise figure and in-band P1dB parameters with respect to receiver gain programmed."
+    note: "读图值(±0.3 dB),接收增益 40 dB 那一档的 NF。只在 frontend.nf_from: figure 且 rx_gain_db = 40 dB 时读;图上只有 30 / 36 / 40 / 44 / 48 dB 五个读数点,别的增益不插值,config 层拒绝。rx_gain_db 占位的那一档:比表里的典型值 12 dB 低 1 dB,原文没有解释。"
+  60g_sensing.nf_figure_g44_db:
+    value: 10.5
+    unit: dB
+    source: spec
+    upstream: "spec_sources:rx60.radar_iwr6843_fig7_2#nf_db@gain_db=44"
+    cite: "TI IWR6843 / IWR6443 datasheet SWRS219F (Oct. 2018, revised Apr. 2025), a single-chip 60-64 GHz FMCW radar sensor"
+    section: "7.9 RF Specification, Figure 7-2. Noise Figure, In-band P1dB vs Receiver Gain"
+    quote: "Figure 7-2 shows variations of noise figure and in-band P1dB parameters with respect to receiver gain programmed."
+    note: "读图值(±0.3 dB),接收增益 44 dB 那一档的 NF。只在 frontend.nf_from: figure 且 rx_gain_db = 44 dB 时读;图上只有 30 / 36 / 40 / 44 / 48 dB 五个读数点,别的增益不插值,config 层拒绝。"
+  60g_sensing.nf_figure_g48_db:
+    value: 10.3
+    unit: dB
+    source: spec
+    upstream: "spec_sources:rx60.radar_iwr6843_fig7_2#nf_db@gain_db=48"
+    cite: "TI IWR6843 / IWR6443 datasheet SWRS219F (Oct. 2018, revised Apr. 2025), a single-chip 60-64 GHz FMCW radar sensor"
+    section: "7.9 RF Specification, Figure 7-2. Noise Figure, In-band P1dB vs Receiver Gain"
+    quote: "Figure 7-2 shows variations of noise figure and in-band P1dB parameters with respect to receiver gain programmed."
+    note: "读图值(±0.3 dB),接收增益 48 dB 那一档的 NF。只在 frontend.nf_from: figure 且 rx_gain_db = 48 dB 时读;图上只有 30 / 36 / 40 / 44 / 48 dB 五个读数点,别的增益不插值,config 层拒绝。图上最高的增益档,NF 最低。"
   60g_sensing.p1db_oob_dbm:
     value: -12.0
     unit: dBm

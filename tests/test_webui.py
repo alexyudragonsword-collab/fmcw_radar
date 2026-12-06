@@ -80,7 +80,7 @@ def test_the_page_shows_what_python_computed(page):
     """Every control from the spec, the default run's headline numbers as
     guiutil gives them, one id per control."""
     ref = guiutil.run_report({})
-    assert page.evaluate("document.querySelectorAll('.fld').length") == len(guispec.controls()) == 88
+    assert page.evaluate("document.querySelectorAll('.fld').length") == len(guispec.controls()) == 89
     ids = page.evaluate("[...document.querySelectorAll('[id]')].map(e => e.id)")
     assert len(ids) == len(set(ids))
     assert _tile(page, 1) == f"{ref['metrics']['snr_cell_db']:.2f}dB" and _tile(page, 0) == "通过"

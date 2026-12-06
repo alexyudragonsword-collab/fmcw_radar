@@ -247,6 +247,10 @@ class FrontEndConfig:
     rx_gain_dbi: Optional[float] = None
     rx_gain_db: Optional[float] = None      # LNA + mixer + IF gain to the ADC [dB]
     nf_db: Optional[float] = None
+    nf_from: Literal["table", "figure"] = "table"   # which sourced noise figure stands behind an empty nf_db: the
+                                            # datasheet table's typical value, the same at every gain, or the point of
+                                            # its NF-vs-gain figure at this config's rx_gain_db (RadarConfig.nf_entry);
+                                            # a set nf_db is the config's own claim and this changes nothing
     p1db_oob_dbm: Optional[float] = None    # input 1 dB compression ahead of the IF high-pass [dBm]
     p1db_inband_dbm: Optional[float] = None  # input 1 dB compression in band, at this config's gain [dBm]
     rx_rapp_p: Optional[float] = None       # knee smoothness of both compression stages (Rapp p, link/compression.py)
@@ -262,6 +266,7 @@ class FrontEndConfig:
             _require(self.tx_backoff_db >= 0.0, "frontend.tx_backoff_db is a reduction, >= 0 dB")
         if self.rx_rapp_p is not None:
             _require(self.rx_rapp_p > 0.0, "frontend.rx_rapp_p must be > 0")
+        _require_in(self.nf_from, {"table", "figure"}, "frontend.nf_from")
 
 
 @dataclass(frozen=True)
@@ -538,6 +543,8 @@ class RadarConfig:
         _require(abs(n_idle - round(n_idle)) < 1e-6, f"chirp.idle_s x lo.fref_hz = {n_idle:g} must be a whole number")
         dco = self.band.center_hz / self.lo_mult
         _require(self.lo.loop_bw_hz < dco, "lo: loop bandwidth above the DCO frequency")
+        if self.frontend.nf_from == "figure" and self.frontend.nf_db is None:
+            self.nf_entry()                 # raises unless the band has the figure and the gain is one of its points
 
     # -- sourced placeholders ----------------------------------------------
     @property
@@ -559,8 +566,27 @@ class RadarConfig:
         v = getattr(self.frontend, name)
         if v is not None:
             return float(v), "config"
-        e = frontend_placeholder(self.band.kind, name)
+        e = self.nf_entry() if name == "nf_db" else frontend_placeholder(self.band.kind, name)
         return float(e.value), e.source
+
+    def nf_entry(self):
+        """The sourced entry behind an empty ``frontend.nf_db``.  ``nf_from:
+        table``: the band's ``nf_db``, one number at every gain.  ``figure``:
+        the point of the receiver's NF-vs-gain figure at this config's
+        ``rx_gain_db`` (``<band>.nf_figure_g<gain>_db``) -- a lookup, never an
+        interpolation: a gain between the points read, or a band whose
+        receiver has no such figure, is refused."""
+        from ..sources import frontend_placeholder, nf_figure
+
+        if self.frontend.nf_from == "table":
+            return frontend_placeholder(self.band.kind, "nf_db")
+        fig = nf_figure(self.band.kind)
+        _require(bool(fig), f"frontend.nf_from 'figure': no noise figure against gain is read for band {self.band.kind!r} "
+                            f"(sources.yaml has no {self.band.kind}.nf_figure_g<gain>_db); use nf_from 'table'")
+        g, _ = self.frontend_value("rx_gain_db")
+        _require(g in fig, f"frontend.nf_from 'figure': the figure is read at {', '.join(f'{x:g}' for x in fig)} dB of receive gain "
+                           f"and frontend.rx_gain_db is {g:g} dB; no interpolation -- pick one of those gains, or nf_from 'table'")
+        return fig[g]
 
     def p1db_inband(self) -> tuple[float, str]:
         """``(value, source)`` of the in-band input compression point at this

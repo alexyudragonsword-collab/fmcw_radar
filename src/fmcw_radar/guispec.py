@@ -44,7 +44,7 @@ from typing import Any
 from .config import RadarConfig, apply_overrides, config_from_dict, config_to_dict
 from .config.form import SECTIONS
 from .config.schema import BANDS
-from .sources import frontend_placeholder
+from .sources import frontend_placeholder, nf_figure
 
 # ---------------------------------------------------------------- groups and labels
 
@@ -79,6 +79,7 @@ ZH: dict[str, str] = {
     "lo.profile": "时钟剖面文件", "lo.profile_shift_db": "剖面平移",
     "frontend.tx_power_dbm": "发射功率", "frontend.tx_backoff_db": "发射回退", "frontend.tx_gain_dbi": "发射天线增益",
     "frontend.rx_gain_dbi": "接收天线增益", "frontend.rx_gain_db": "接收链增益(到 ADC)", "frontend.nf_db": "噪声系数",
+    "frontend.nf_from": "噪声系数留空时取",
     "frontend.p1db_oob_dbm": "IF 高通之前的输入 P1dB", "frontend.p1db_inband_dbm": "带内输入 P1dB",
     "frontend.rx_rapp_p": "压缩拐点平滑度(Rapp p)", "frontend.compression": "建模接收机压缩",
     "channel.oxygen_db_per_km": "氧气衰减", "channel.extra_loss_db": "额外往返损耗",
@@ -191,7 +192,12 @@ WHEN: dict[str, list[dict]] = {
     "leakage.isolation_db": _LEAK, "leakage.path_delay_s": _LEAK, "leakage.reflector_range_m": _LEAK,
     "leakage.reflector_level_db": _LEAK + [_set("leakage.reflector_range_m")],
     "rx.hpf_order": [_gt("rx.hpf_corner_hz", 0.0)],
+    "frontend.nf_from": [_in("frontend.nf_db", None)],       # a typed noise figure is the config's own; nothing stands behind it
 }
+
+#: the receive gains the 60 GHz receiver's noise figure is read at (sources.yaml: 60g_sensing.nf_figure_g<gain>_db;
+#: ``tests/test_guispec.py`` holds this equal to the table)
+NF_FIGURE_GAINS: tuple[float, ...] = (30.0, 36.0, 40.0, 44.0, 48.0)
 
 #: a choice the config refuses unless a condition holds: (path, option) -> atoms.  Online calibration exists in the
 #: cycle-accurate engine only: the config layer refuses ``lo.dp_cal: online`` with ``lo.engine: response`` (0.2.22;
@@ -200,6 +206,9 @@ WHEN: dict[str, list[dict]] = {
 CHOICE_WHEN: dict[tuple[str, Any], list[dict]] = {
     ("lo.dp_cal", "online"): [_in("lo.engine", "event", "ideal")],
     ("lo.engine", "response"): [_in("lo.dp_cal", "none", "offline")],
+    # the noise figure read off the receiver's NF-vs-gain figure (0.2.38): only the 60 GHz tier's receiver has one, and
+    # it is read at five gains and not between them (schema.RadarConfig.nf_entry)
+    ("frontend.nf_from", "figure"): [_in("band.kind", "60g_sensing"), _in("frontend.rx_gain_db", None, *NF_FIGURE_GAINS)],
 }
 
 #: where a turned control shows: the statistical report (the default), the time engine's frame, or what a run holds.
@@ -456,6 +465,8 @@ def _get(d: dict, path: str) -> Any:
 _FRONTEND = ("tx_power_dbm", "tx_backoff_db", "tx_gain_dbi", "rx_gain_dbi", "rx_gain_db", "nf_db", "p1db_oob_dbm", "rx_rapp_p")
 _LOOKUPS: dict[str, tuple[Any, Any]] = {
     **{f"frontend.{n}": ((lambda c, n=n: c.frontend_value(n)), (lambda c, n=n: f"{c.band.kind}.{n}")) for n in _FRONTEND},
+    # the noise figure's entry follows frontend.nf_from (and, read off the figure, the receive gain)
+    "frontend.nf_db": ((lambda c: c.frontend_value("nf_db")), (lambda c: c.nf_entry().key)),
     # the in-band point follows the receive gain (schema.RadarConfig.p1db_inband): the lookup, not the bare table entry
     "frontend.p1db_inband_dbm": ((lambda c: c.p1db_inband()), (lambda c: f"{c.band.kind}.p1db_inband_dbm")),
     **{f"lo.{n}": ((lambda c, n=n: c.lo_value(n)), (lambda c, n=n: f"{c.band.kind}.{n}"))
@@ -691,12 +702,16 @@ def band_switch(values: dict[str, Any], kind: str) -> dict[str, Any]:
     """The values after choosing another band: the sweep is kept if the new
     band's window holds it and narrowed to the window otherwise, and centred
     in the window -- ``band.kind`` alone is not a valid edit (the 60 GHz
-    sweep lies outside the 77 GHz window).  Fields left empty then resolve
-    to the new band's placeholders by themselves."""
+    sweep lies outside the 77 GHz window), and a noise figure read off the
+    receiver's figure goes back to the table value in a band that has no
+    such figure.  Fields left empty then resolve to the new band's
+    placeholders by themselves."""
     lo, hi = BANDS[kind]
     flat = dict(values)
     sweep = min(float(flat.get("band.sweep_hz", RadarConfig().band.sweep_hz)), hi - lo)
     flat.update({"band.kind": kind, "band.sweep_hz": sweep, "band.center_hz": 0.5 * (lo + hi)})
+    if flat.get("frontend.nf_from") == "figure" and not nf_figure(kind):
+        flat["frontend.nf_from"] = "table"  # the new band's receiver has no NF-vs-gain figure: back to its table value
     return flat
 
 
