@@ -55,6 +55,8 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
   `frontend.tx_backoff_db`(0.2.20):发射机从 `tx_power_dbm` 回退多少 dB,≥ 0;留空取频段的占位(60 GHz 档 1.5 dB = 12 + 3.5 − 14:单元天线 3.5 dBi 下回退到这一节 14 dBm 的上限,0.2.36 及以前天线占位 10 dBi 时是 8 dB;77 GHz 档 0)。
   链路预算、泄漏预算和这个检查都按 `tx_power_dbm − tx_backoff_db` 算(`cfg.tx_conducted_dbm()`);要满功率的雷达写 `tx_backoff_db: 0`。只改 `tx_power_dbm` 或 `tx_gain_dbi` 而不改回退量,回退仍是 1.5 dB,EIRP 跟着变
   (把天线写成 10 dBi 的子阵时回退要一起写成 8 dB:`configs/radar_60g_sensing_subarray.yaml` 就是默认配置加这三个字段,0.2.36 及以前的默认)。
+  `frontend.nf_from`(0.2.38):`table`(默认)时留空的 `nf_db` 取手册表里的典型值 12 dB,任何增益都是它;`figure` 时取图 7-2 上 config 那一档增益的点(`rx_gain_db` 只能是 30 / 36 / 40 / 44 / 48 dB → NF 15.6 / 12.2 / 11.0 / 10.5 / 10.3 dB,不插值;77 GHz 档没有这张图,拒绝)。写了 `nf_db` 时开关不起作用。
+  `configs/radar_60g_subarray_g36.yaml` 是子阵配置在 36 dB 增益、NF 读图;`_x10lo` 再换 ×10 LO,`_x10lo_leakage` 再开泄漏与 2 阶 200 kHz 高通(fmcw_radar#50)。
   `link_budget(cfg, eirp_cap_dbm=...)` 是 EIRP 取 `min(配置, 上限)` 的同一份预算;`run_statistical` 的结果带 `compliance`(字典)和 `budget_capped`,报表多一列与一节。
   57–71 GHz 之外(77 GHz 档)回答"不适用"。
 - `ChirpEngine(cfg).run(noise=False, n_chirps=None)` → `ChirpResult`:`f_err_dco_hz` 整帧曲线、`ramp(k)` / `ramp_carrier(k)`、`metrics(k)`
