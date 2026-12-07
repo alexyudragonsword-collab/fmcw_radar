@@ -7,9 +7,14 @@ real 4 GHz-envelope chirp with its delayed copy, filters, samples, quantises
 and FFTs, and reads the peak off the map.  The two SNRs must agree within
 1 dB (invariant #3); the peak must sit at the configured range and
 velocity.  Every front-end number is a placeholder (source: assumed).
+
+The last block runs the same check once more on a bundled config other
+libraries read: ``radar_60g_subarray_g36_x10lo.yaml`` (the sub-array radar at
+36 dB of receive gain on mmw60_trx's x10 LO; jcas60's row A, fmcw_radar#53),
+so its engine difference can be regenerated from a pinned commit.
 """
 
-from _common import CONFIG, OUT, SMOKE, plt_or_none, tag, rel
+from _common import CONFIG, CONFIGS, OUT, SMOKE, plt_or_none, tag, rel
 
 from fmcw_radar.config import apply_overrides, load_config
 from fmcw_radar.engine import run_radar
@@ -56,6 +61,18 @@ print(f"    expected elsewhere: {cf['false_alarm_cells_per_frame']:.1f} noise fa
       f"{cf['cells_in_band']} in-band cells, in clumps) and {cf['ghost_detections_per_frame']:.2f} detections of the chirp's ghost targets "
       f"(the strongest at {max((g['snr_db'] for g in cf['ghosts']), default=float('nan')):+.1f} dB SNR); the target itself: Pd {cf['pd_target']:.3f}, "
       f"a Pd of 0.9 takes {cf['snr_pd90_db']:.2f} dB on this map (CFAR loss {cf.get('cfar_loss_db', float('nan')):.2f} dB)")
+
+# the same consistency check on a bundled config another library reads (fmcw_radar#53): one line each
+print("time vs statistical engine on other bundled configs (same check, same grid):")
+for name in ("radar_60g_subarray_g36_x10lo",):
+    c = load_config(CONFIGS / f"{name}.yaml", {"sim.engine": "both"})
+    if SMOKE:
+        c = apply_overrides(c, {"sim.time_n_chirps": 8})
+    r = run_radar(c)
+    exp = r.stat.extras["snr_cell_expected_db"] if r.time.n_chirps == c.chirp.n_chirps else None
+    print(f"  configs/{name}.yaml: measured cell SNR {r.time.snr_cell_db:.2f} dB"
+          + (f" vs statistical {exp:.2f} dB expected on the grid: difference {r.time.snr_cell_db - exp:+.2f} dB"
+             if exp is not None else " (smoke size)"))
 
 plt = plt_or_none()
 if plt is not None:

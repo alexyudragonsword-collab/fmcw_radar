@@ -177,3 +177,22 @@ def test_77g_config_runs_both_engines():
     assert res.time.peak_range_m == pytest.approx(cfg.target.range_m, abs=cfg.range_resolution_m)
     assert res.time.peak_velocity_mps == pytest.approx(cfg.target.velocity_mps, abs=1.5 * cfg.velocity_resolution_mps)
     assert abs(res.time.snr_cell_db - res.stat.extras["snr_cell_expected_db"]) < 1.0
+
+
+def test_row_a_config_engines_agree_and_example_00_prints_it():
+    """jcas60 reads the engine difference of its row A config
+    (``radar_60g_subarray_g36_x10lo.yaml``: the sub-array radar at 36 dB on
+    the x10 LO) from example 00's output, regenerated from a pinned commit
+    (fmcw_radar#53).  The two engines agree within 1 dB on it too (+0.10 dB
+    at full size), and the expected output carries the line."""
+    from conftest import REPO
+    from fmcw_radar.config import load_config
+
+    name = "radar_60g_subarray_g36_x10lo"
+    cfg = load_config(REPO / "configs" / f"{name}.yaml", {"chirp.n_chirps": 16, "sim.engine": "both"})
+    res = run_radar(cfg)
+    assert res.time.peak_range_m == pytest.approx(cfg.target.range_m, abs=cfg.range_resolution_m)
+    assert abs(res.time.snr_cell_db - res.stat.extras["snr_cell_expected_db"]) < 1.0
+    out = (REPO / "examples" / "expected" / "00_single_target_rd_map.txt").read_text(encoding="utf-8")
+    line = [x for x in out.splitlines() if f"configs/{name}.yaml" in x]
+    assert len(line) == 1 and "expected on the grid: difference" in line[0]
