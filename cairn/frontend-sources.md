@@ -5,7 +5,7 @@ summary: "60 GHz 前端的数从哪来,以及接收机的两级压缩(0.2.9:两�
 tags: [frontend, sources, mmw60_trx, compression, leakage, vendor]
 contains: [decision, lesson, experience]
 created: "2026-11-12"
-updated: "2026-12-06"
+updated: "2026-12-07"
 related: [architecture-invariants, mimo-angle]
 authoring_mode: ai_generated
 ---
@@ -186,6 +186,7 @@ authoring_mode: ai_generated
   ×10 LO 的 SNR 与本库 ADPLL 相同(43.046;look 42.843 对 42.800,鬼目标 0.454 对 0.157 / 帧)。
 - **两引擎的差**(示例 00 的口径,时域读数对统计"格点上的期望"):子阵 +0.03、36 dB +0.04、×10 LO 36 dB **+0.10 dB**。开泄漏那份时域的最强峰是 0.028 m 的泄漏残余,
   这一行不适用(与 `radar_60g_sensing_leakage` 相同;1 dB 内的对照只在线性 + 高斯下成立)。
+  0.2.39 起示例 00 末尾对 A 行那份(`radar_60g_subarray_g36_x10lo`)也印这一行(+0.10 dB:时域 42.92、期望 42.82),jcas60 从 pin 的提交重新生成后按行读(fmcw_radar#53);`tests/test_engines.py` 守着它在 1 dB 内、期望输出里有这一行。
 - **坑(contains:一个让配置载入失败的互斥)**:第一版让 `nf_from: figure` 与写了 `nf_db` 互斥(载入时拒绝)。页面上开着 `figure` 时敲一个 NF,整份配置载入失败、标签都算不出来——
   `tests/test_nf_figure.py` 的标签断言先红了。改成"写了就是配置自己的、开关让位"(`WHEN` 里声明),与其它字段的规矩一致。
 
