@@ -25,8 +25,8 @@
 
 2. **本库新加的 `upstream:` 引用要在 spec_sources 登记**(它看不到本库的表):0.2.13 起本库已没有 `survey` 条目(fmcw_radar#19),
    以后新加任何 `upstream:`,在 spec_sources 开 issue 登记进它的 `consumers.yaml`。
-   **在办的(0.2.38)**:图 7-2 上噪声系数的五条(`rx60.radar_iwr6843_fig7_2#nf_db@gain_db=30 / 36 / 40 / 44 / 48`,64 → 69 条)要去 spec_sources 开 issue 登记;
-   它的 `at:` 要 main 上的提交,本分支的 PR 合并后再开,它验收后这一段删掉。(0.2.37 的两条天线引用 spec_sources 已登记并关了 #73,它的 PR #74。)
+   **在办的(0.2.38)**:图 7-2 上噪声系数的五条(`rx60.radar_iwr6843_fig7_2#nf_db@gain_db=30 / 36 / 40 / 44 / 48`,64 → 69 条)已在 spec_sources#75 提请登记
+   (`at:` = main `e5e3549`,`sources.yaml` sha256 `f46125bf…d567`),它验收后这一段删掉。(0.2.37 的两条天线引用 spec_sources 已登记并关了 #73,它的 PR #74。)
 3. **信道不含水汽**(0.2.11 起氧气按 P.676 干空气算)。77 GHz 处水汽(标准大气 7.5 g/m³)约 0.25 dB/km,是氧气(0.091)的近 3 倍,但 25 m 目标往返只多约 0.01 dB;
    60 GHz 处水汽 0.15 dB/km,约为氧气的 1 %。要做(若有长距离 77 GHz 场景):spec_sources 补 P.676 Table 2 与水汽那一支(它提过:原文图 1 的 1013.25 hPa 是总压还是干空气压没说,
    湿空气下 60 GHz 两种读法差 0.12 dB/km),本库加 `channel.water_vapour_g_m3`。

@@ -15,6 +15,7 @@
 - 指纹 2788 个旧值逐位相同,新 442 个。来源表 93 条(spec 65),`upstream:` 69。断点检查 7 处各自变红。
 - 顺手:spec_sources 已登记 0.2.37 的两条天线引用并关了 #73(它的 PR #74),ROADMAP"等上游"#2 那一段删了。
 - 下一步:合并后在 #50 回报 main SHA、三份配置名、NF 的进法、修正后的预期;去 spec_sources 开 issue 登记五条新引用(64 → 69)。
+- **合并后(2026-12-07)**:PR #51 rebase 合入,main `e5e3549`。#50 已回报(pin、三份配置、NF 的进法、九项输入、修正后的预期与 20 位对账、两引擎差),等 jcas60 验收后关;五条新引用在 spec_sources#75 提请登记。
 
 ## 2026-12-05 · 0.2.37:60 GHz 档天线增益 10 dBi(占位)→ 3.5 dBi(阵里一个单元,spec)(ROADMAP"等上游"#1;用户给的任务与口径;feat/antenna-element-gain;numbers-move)
 
