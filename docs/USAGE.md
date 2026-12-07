@@ -117,7 +117,7 @@ fmcw-gui --no-open --port 0   # 只起服务,打印地址;Ctrl+C 停
 
 | 文件 | 内容 |
 |---|---|
-| `00_single_target_rd_map.py` | 单目标距离–多普勒图,SNR 对雷达方程 |
+| `00_single_target_rd_map.py` | 单目标距离–多普勒图,SNR 对雷达方程;末尾在 `radar_60g_subarray_g36_x10lo` 上再印一行两引擎之差(0.2.39) |
 | `01_phase_noise_vs_range.py` | 相噪旁瓣随 τ(0.1–100 m),闭式 vs 合成 |
 | `02_chirp_nonlinearity.py` | ADPLL 曲线(event / response / 校准)对距离分辨率与旁瓣,解析二次项参照 |
 | `03_bandwidth_window_resolution.py` | 扫频宽度 × 窗 → 分辨率表,时域实测对 c/2B 与 Harris 表 |
