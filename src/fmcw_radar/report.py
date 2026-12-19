@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from .config.schema import RadarConfig
 from .engine.statistical import REPORT_OFFSETS_M, StatResult, hpf_map_shift_db, run_statistical
+from .processing.detection import pd_swerling0
 from .scene import Scene, config_scene
 from .sources import all_entries
 
@@ -41,10 +42,12 @@ def report(cfg: RadarConfig, st: StatResult, scene: Scene | None = None) -> dict
                    "doppler_hz": st.doppler_hz, "range_bin": st.range_bin, "doppler_bin": st.doppler_bin,
                    "in_if_band": st.extras["in_if_band"],
                    # where it reads on the map: the Doppler FFT folds a velocity beyond +-max_velocity_mps (``doppler_hz`` and
-                   # ``doppler_bin`` above are the physical 2 v / lambda, unfolded), and how far it moves over the frame --
-                   # the SNR below does not include what that walk across range cells costs
-                   "velocity_map_mps": v_map, "doppler_folds": folds, "range_walk_m": cfg.range_walk_m(),
-                   "range_walk_cells": cfg.range_walk_m() / st.range_res_rect_m},
+                   # ``doppler_bin`` above are the physical 2 v / lambda, unfolded); the range is the mid-frame one plus the
+                   # Doppler's share of the beat; and how far it moves over the frame, with what that costs its peak
+                   # (``detection``: the budget's SNR and Pd are a target that keeps its cell, the ``_moving`` pair has the loss)
+                   "velocity_map_mps": v_map, "doppler_folds": folds, "range_map_m": st.extras["range_map_m"],
+                   "range_walk_m": cfg.range_walk_m(), "range_walk_cells": cfg.range_walk_m() / st.range_res_rect_m,
+                   "range_walk_loss_db": st.extras["range_walk_loss_db"]},
         "scene": config_scene(cfg) if scene is None else scene.provenance(),
         "inputs": placeholders,
         "budget": [{"term": lab, "value": v, "unit": u} for lab, v, u in b.as_rows()],
@@ -54,6 +57,10 @@ def report(cfg: RadarConfig, st: StatResult, scene: Scene | None = None) -> dict
         "compliance": st.compliance,
         "detection": {"snr_cell_db": st.snr_cell_db, "snr_chirp_db": st.snr_chirp_db, "pfa": cfg.processing.cfar_pfa,
                       "pd": st.pd, "quant_share_db": b.quant_share_db,
+                      # the same with what moving through range cells during the frame takes from the peak (0.2.41)
+                      "range_walk_loss_db": st.extras["range_walk_loss_db"],
+                      "snr_cell_moving_db": st.snr_cell_db - st.extras["range_walk_loss_db"],
+                      "pd_moving": float(pd_swerling0(st.snr_cell_db - st.extras["range_walk_loss_db"], cfg.processing.cfar_pfa)),
                       # how far the target can be at Pd 0.9: by SNR, by the IF band, and which of the two limits (0.2.33)
                       "range_at_pd": st.extras.get("range_at_pd")},
         "phase_noise": {"lo_rms_rad": st.lo_rms_rad, "residual_rms_rad": st.pn_rms_rad,
@@ -203,7 +210,9 @@ def to_markdown(rep: dict) -> str:
                   f"(folded {T['doppler_folds']:+d} x {2.0 * R['max_velocity_mps']:.2f} m/s); the map alone cannot tell.", ""]
     if T.get("range_walk_cells", 0.0) >= 1.0:
         lines += [f"The target moves {T['range_walk_m'] * 100:.1f} cm over the frame, {T['range_walk_cells']:.1f} range cells of c/2B: "
-                  "the SNR and Pd below do not include what that walk costs (the time engine has it; see ROADMAP).", ""]
+                  f"its peak reads at {T['range_map_m']:.3f} m and {T['range_walk_loss_db']:.2f} dB under a standing target's "
+                  f"(cell SNR {D['snr_cell_db']:.2f} -> {D['snr_cell_moving_db']:.2f} dB, Pd {D['pd']:.4f} -> {D['pd_moving']:.4f}). "
+                  "The budget below is the standing target's.", ""]
     lines += ["## Link budget (radar equation)", ""]
     capped = rep.get("budget_capped")
     if capped:
@@ -283,13 +292,13 @@ def to_markdown(rep: dict) -> str:
     T2 = rep.get("targets") or []
     if len(T2) > 1:
         lines += ["", "## Targets (milestone 2)", "",
-                  "| # | kind | range [m] | velocity [m/s] | on the map [m/s] | walk [cells] | angle [deg] | RCS [dBsm] | cell SNR [dB] | Pd | strongest other's skirt here [dBc] | by | masked |",
-                  "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
+                  "| # | kind | range [m] | velocity [m/s] | on the map [m] | on the map [m/s] | walk [cells] | walk loss [dB] | angle [deg] | RCS [dBsm] | cell SNR [dB] | Pd with the walk | strongest other's skirt here [dBc] | by | masked |",
+                  "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
         for i, t in enumerate(T2):
             on_map = f"{t['velocity_map_mps']:+.2f}" + (f" ({t['doppler_folds']:+d} fold)" if t["doppler_folds"] else "")
-            lines.append(f"| {i} | {t['kind']} | {t['range_m']:g} | {t['velocity_mps']:+g} | {on_map} | "
-                         f"{t['range_walk_cells']:.1f} | {t['angle_deg']:g} | {t['rcs_dbsm']:g} | "
-                         f"{t['snr_cell_db']:.1f} | {t['pd']:.4f} | "
+            lines.append(f"| {i} | {t['kind']} | {t['range_m']:g} | {t['velocity_mps']:+g} | {t['range_map_m']:.3f} | {on_map} | "
+                         f"{t['range_walk_cells']:.1f} | {t['range_walk_loss_db']:.2f} | {t['angle_deg']:g} | {t['rcs_dbsm']:g} | "
+                         f"{t['snr_cell_db']:.1f} | {t['pd_moving']:.4f} | "
                          + (f"{t['interference_dbc']:.1f} | {t['interference_kind']} (#{t['interferer']}) | {'yes' if t['masked'] else 'no'} |"
                             if t["interferer"] is not None else "- | - | no |"))
     A = rep.get("angle") or {}

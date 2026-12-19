@@ -20,8 +20,8 @@ from fmcw_radar.lo import LOProfile
 from fmcw_radar.phase_noise import RangeCorrelation
 
 n_time = 8 if SMOKE else 32
-print(f"cell SNR, {n_time} chirps, three ranges (statistical 'expected': the radar equation less the windows'\n"
-      "scalloping at the target's fractional bins, over the thermal floor plus the LO's residual noise averaged\n"
+print(f"cell SNR, {n_time} chirps, three ranges (statistical 'expected': the radar equation less what the grid's\n"
+      "strongest cell misses of the target as it moves during the frame, over the thermal floor plus the LO's residual noise averaged\n"
       "over the band -- what the time engine's map-wide noise estimate sees):")
 print("  range [m] | radar equation [dB] | on the grid [dB] | expected [dB] | time engine [dB] | difference [dB]")
 for r in (2.0, 5.0, 10.0):

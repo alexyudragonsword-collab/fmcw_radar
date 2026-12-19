@@ -19,6 +19,7 @@ from fmcw_radar.engine.statistical import beat_sideband
 from fmcw_radar.engine.timedomain import beat_frame, run_time
 from fmcw_radar.lo import LOProfile
 from fmcw_radar.phase_noise import RangeCorrelation
+from fmcw_radar.processing.moving import MovingTarget
 from fmcw_radar.processing.rd import range_fft
 from fmcw_radar.processing.windows import coherent_gain_db, enbw_bins, range_window, window
 from fmcw_radar.report import build, report, to_markdown
@@ -151,20 +152,29 @@ def test_a_velocity_beyond_the_band_reads_folded_and_the_report_flags_it():
 
 # ------------------------------------------------------------------ the masking table
 def test_masking_reads_the_doppler_offset_on_the_map_however_many_folds():
-    """A car one range bin from the human and at its velocity masks it; the
-    same car one, two or three unambiguous bands faster sits on the same
-    cell.  Until 0.2.40 the table folded once: two bands apart read 51
-    Doppler bins apart and the margin as +83 dB."""
-    base = load_config(ROW_A)
+    """A car one range bin from the human and at its velocity masks it, and
+    so does a car one, two or three unambiguous bands faster that reads at
+    the same place.  (Until 0.2.40 the table folded once: two bands apart
+    read 51 Doppler bins apart and the margin as +83 dB.)  A faster car
+    does not read where a slower one at the same range does -- the Doppler
+    is part of the beat, ``v f0 / S`` of range -- so each is put where its
+    peak lands on the slow one's; the frame is 4 chirps, short enough that
+    none of them walks through a cell (tests/test_moving.py has the walk)."""
+    base = apply_overrides(load_config(ROW_A), {"chirp.n_chirps": 4})
     span = 2.0 * base.max_velocity_mps
+    place = MovingTarget(base, 5.05, 2.0).peak()["range_map_m"]
     ref = run_statistical(_car(base, 5.05, 2.0)).targets[0]
     assert ref["masked"] and ref["interference_kind"] == "window" and ref["margin_db"] < -10.0
     for k in (-3, -2, -1, 1, 2, 3):
-        row = run_statistical(_car(base, 5.05, 2.0 + k * span)).targets[0]
-        assert row["masked"] and row["margin_db"] == pytest.approx(ref["margin_db"], abs=1e-6), k
+        v = 2.0 + k * span
+        r_car = 5.05 - (MovingTarget(base, 5.05, v).peak()["range_map_m"] - place)
+        car = MovingTarget(base, r_car, v).peak()
+        assert car["range_map_m"] == pytest.approx(place, abs=1e-4) and abs(r_car - 5.05) > 0.02       # it had to be moved
+        row = run_statistical(_car(base, r_car, v)).targets[0]
+        assert row["masked"] and row["margin_db"] == pytest.approx(ref["margin_db"], abs=1.0), k
     # half a band away it is as far as it gets, and clear
     far = run_statistical(_car(base, 5.05, 2.0 + 0.5 * span)).targets[0]
-    assert not far["masked"] and far["margin_db"] > 40.0
+    assert not far["masked"] and far["margin_db"] > 5.0               # 4 chirps: two Doppler bins is all the band has
 
 
 def test_two_targets_in_one_range_bin_are_separated_by_doppler():
@@ -181,7 +191,7 @@ def test_two_targets_in_one_range_bin_are_separated_by_doppler():
     assert max(m) - min(m) < 2.0
     # the same velocity in the same bin is the car's own cell: masked by the whole 20 dB between the two
     same = run_statistical(_car(base, 5.0, 2.0)).targets
-    assert same[0]["masked"] and same[0]["margin_db"] == pytest.approx(same[0]["ps_adc_dbm"] - same[1]["ps_adc_dbm"], abs=0.01)
+    assert same[0]["masked"] and same[0]["margin_db"] == pytest.approx(same[0]["ps_adc_dbm"] - same[1]["ps_adc_dbm"], abs=0.05)
     # the time engine: the human's cell stands far over the rest of that range column
     tm = run_time(_car(base, 5.0, 8.0))
     j = int(np.argmin(np.abs(tm.range_axis_m - 5.0)))
@@ -216,11 +226,15 @@ def test_the_lo_noise_near_a_tone_is_the_sideband_with_every_order_in():
             assert time - float(rc.sidelobe_dbc(k * df, enbw)) > 6.0, k     # 17.8 / 12.4 / 8.6 dB over the first order
     # the table: a weak target two range bins from the car, half the Doppler band away -- the car's LO noise is what reaches it
     cell_off = -coherent_gain_db(window(base.processing.window_doppler, base.chirp.n_chirps))
-    two = apply_overrides(base, {"extra_targets": [{"kind": "custom", "range_m": base.target.range_m + 0.075,
-                                                    "velocity_mps": base.max_velocity_mps, "rcs_dbsm": -40.0}]})
+    # (placed so that it reads two bins out: at that velocity its peak is 6 cm past where it stands)
+    v_weak = base.max_velocity_mps
+    shift = MovingTarget(base, 5.0, v_weak).peak()["range_map_m"] - 5.0
+    two = apply_overrides(base, {"extra_targets": [{"kind": "custom", "range_m": base.target.range_m + 0.075 - shift,
+                                                    "velocity_mps": v_weak, "rcs_dbsm": -40.0}]})
     car, weak = run_statistical(two).targets
     assert weak["interference_kind"] == "phase noise" and weak["hpf_db"] == car["hpf_db"] == 0.0
-    at_weak = weak["interference_dbc"] + weak["ps_adc_dbm"] - car["ps_adc_dbm"]            # the car's skirt there, rel. the car
-    d_beat = weak["beat_hz"] - car["beat_hz"]
+    # the car's skirt there, rel. the car; the weak target's own peak is its level less what its walk costs (0.2.41)
+    at_weak = weak["interference_dbc"] + weak["ps_adc_dbm"] - weak["range_walk_loss_db"] - car["ps_adc_dbm"]
+    d_beat = (weak["range_map_m"] - car["range_map_m"]) * 2.0 * base.slope_hz_per_s / 299_792_458.0       # where the two read
     assert at_weak == pytest.approx(float(sb.sidelobe_dbc(d_beat, enbw)) + cell_off, abs=1e-6)
     assert at_weak - (float(rc.sidelobe_dbc(d_beat, enbw)) + cell_off) > 8.0

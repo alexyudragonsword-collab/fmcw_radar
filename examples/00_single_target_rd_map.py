@@ -45,7 +45,7 @@ print(f"  peak at {tm.peak_range_m:.3f} m (interpolated {tm.extras['peak_range_i
       f"{tm.peak_velocity_mps:+.3f} m/s; configured {cfg.target.range_m:g} m, {cfg.target.velocity_mps:+g} m/s")
 snr_expect = st.extras["snr_cell_expected_db"] if tm.n_chirps == cfg.chirp.n_chirps else None
 print(f"  measured cell SNR {tm.snr_cell_db:.2f} dB" + (f" vs statistical {snr_expect:.2f} dB expected on the grid "
-      f"(scalloping {st.extras['scalloping_range_db']:.2f} + {st.extras['scalloping_doppler_db']:.2f} dB, LO noise "
+      f"(grid and range walk {st.extras['grid_loss_db']:.2f} dB, of which the walk {st.extras['range_walk_loss_db']:.2f} dB; LO noise "
       f"{st.extras['pn_cell_mean_dbc']:.1f} dBc per cell over the band): "
       f"difference {tm.snr_cell_db - snr_expect:+.2f} dB" if snr_expect is not None else " (smoke size)"))
 print(f"  -3 dB width of the range response {tm.width_3db_m * 100:.2f} cm (window theory "

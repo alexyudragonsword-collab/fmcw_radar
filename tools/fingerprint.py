@@ -82,8 +82,11 @@ def stat_values(s) -> dict:
         out["nl.ghost_limit_dbc"] = _scalar(s.nonlinearity["ghost_limit_dbc"])
     if "nonlinearity_profile" in s.extras:
         out["nl.profile"] = digest(s.extras["nonlinearity_profile"][1])
+    for k in ("grid_loss_db", "range_walk_loss_db"):          # the moving target's peak on the grid (0.2.41)
+        if k in s.extras:
+            out[k] = _scalar(s.extras[k])
     for i, t in enumerate(s.targets):
-        for k in ("snr_cell_db", "interference_dbc", "margin_db"):
+        for k in ("snr_cell_db", "interference_dbc", "margin_db", "range_walk_loss_db", "range_map_m"):
             if t.get(k) is not None:
                 out[f"target.{i}.{k}"] = _scalar(t[k])
     for k, v in s.angle.items():
