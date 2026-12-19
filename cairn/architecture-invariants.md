@@ -38,6 +38,10 @@ polar_tx(main,现 pin b007e60;最初 7057738)被 vendor 进来做 chirp 发生�
 
 ## 决策记录
 
+- **外部目标表替换 config 的目标,不绕过 config**(0.2.40,fmcw_radar#55):场景(人体多散射点、墙后鬼目标)属于研究它的人,同一张表要被本库和对照的另一边读。
+  `scene.load_scene` 读文件、`Scene.apply` 用 `dataclasses.replace` 换掉 `target` / `extra_targets`,得到的仍是一个 frozen `RadarConfig`,引擎和报表读的还是它(铁律 1);
+  报告的 `scene` 节点写明目标来自哪个文件(名字与 SHA-256)或来自 config(铁律 5:目标是输入)。没有做成"config 里写一个场景文件的路径":那样 config 就不是自足的了,指纹与随库基线都得跟着一个外部文件。
+
 - **只 vendor 来源表,不 vendor `Frontend60`**(0.2.8;0.2.10 起来源表是 spec_sources 的,mmw60_trx 只剩 ×10 LO 剖面一个文件):`Frontend60` 站在 wifitrx 的整条收发链上,雷达只读几个数;它的基准前端选的是通信收发机,
   雷达要的带外压缩点在那一档是空的。所以按条目读它的 `survey.yaml`(雷达芯片的两条、隔离的一条),不读对象。代价:不是"同一个 `Frontend60` 实例",数和出处是同一份。见 `frontend-sources.md`。
 - **vendor 的 pin 指向 polar_tx 而不是 pll_simulator**:polar_tx 自己嵌套的 pllsim 子树连同它的 `# Vendored from pll_simulator@...` 头一起拷进来,

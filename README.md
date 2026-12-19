@@ -11,6 +11,7 @@ mmw60_trx 的姊妹库而不是扩展 —— 前端是一个解析模型(每项�
 ```bash
 pip install -e ".[plot,test]"
 python tools/budget_report.py configs/radar_60g_sensing.yaml     # 一页预算:雷达方程、来源、相噪旁瓣、chirp 线性度
+python tools/budget_report.py configs/radar_60g_sensing.yaml --targets scene.yaml   # 目标取自外部的场景文件(target / extra_targets)
 python examples/00_single_target_rd_map.py                        # 图在 examples/output/
 pytest -q
 fmcw-gui                                                          # 图形界面:工作台、系统框图、频段取舍、扫描;--tab 用浏览器标签页(Android 见 docs/android.md)
@@ -46,7 +47,7 @@ IF / ADC、窗与 CFAR、仿真。77 GHz 车载一档结构相同只换数(`conf
 | `mimo.py` | TDM-MIMO 虚拟阵列:位置之和、u 格点 DBF、TDM 多普勒补偿、互耦(array_tx 三来源)与校准、CRLB、斜视 | 1, 5 |
 | `engine/statistical.py` | 格点 SNR、分辨率、相噪旁瓣表、非线性旁瓣(误差曲线喂一次 FFT)、Pd;每目标一行与遮蔽、测角指标、泄漏 | 3 |
 | `engine/timedomain.py` | 5 GS/s 包络真混频 → 泄漏音 → 高通(在波形采样率上,0.2.25)→ 砖墙 IF → ADC 量化(削波)→ 距离–多普勒图 / MIMO 立方与 DBF | 3 |
-| `report.py`, `tools/` | 预算一页、指纹、vendor 漂移、示例冒烟 / 漂移 | 7 |
+| `report.py`, `scene.py`, `tools/` | 预算一页(目标可取自外部场景文件,0.2.40)、指纹、vendor 漂移、示例冒烟 / 漂移 | 7 |
 | `vendor/polartx/` | polar_tx@b007e60 的两点调制器、两点校准、嵌套的 pllsim 子树(pll_simulator@5564c64,逐字节校验) | — |
 | `vendor/spec_sources/` | spec_sources@d7b4d1e 的读取器与一张表(`reader.py` + `data/frontend60.yaml`):60 GHz 雷达前端的数从这里读 | 5 |
 | `vendor/mmw60/` | mmw60_trx@ef0f00c 的一个文件:×10 LO 相噪剖面(`configs/radar_60g_x10lo.yaml` 读它) | — |
