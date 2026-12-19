@@ -26,7 +26,8 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
 - `run_radar(cfg)` → `RadarResult(cfg, chirp, stat, time)`;`sim.engine` 选 `statistical` / `time` / `both`。
 - `run_statistical(cfg, chirp=None)` → `StatResult`:`budget`(雷达方程逐行)、`snr_cell_db`、`pd`、`range_res_*`、`pn_floor{offset: (per bin, per cell)}`、
   `nonlinearity`、`chirp`、`extras["snr_cell_expected_db"]`(扣格点失配、带内相噪、拍频音相干损失后时域引擎该读到的数);
-  里程碑 2:`targets`(每目标一行:电平、格点 SNR、最强他者的裙边、`masked`)、`angle`(孔径、波束宽、CRLB、TDM 偏差、互耦偏差、斜视;0.2.2 起还有本估计器的期望散布 `sigma_expected_deg` 与四个因子 `factor_*`)、`leakage`(`LeakageBudget`)、
+  里程碑 2:`targets`(每目标一行:电平、格点 SNR、最强他者的裙边、`masked`;0.2.40 起还有 `velocity_map_mps` / `doppler_folds`(超出 ±v_max 的速度在图上读到哪、折了几次;`doppler_hz` 是不折叠的 2v/λ)
+  与 `range_walk_m` / `range_walk_cells`(一帧里走过的距离;格点 SNR 不含它的损失))、`angle`(孔径、波束宽、CRLB、TDM 偏差、互耦偏差、斜视;0.2.2 起还有本估计器的期望散布 `sigma_expected_deg` 与四个因子 `factor_*`)、`leakage`(`LeakageBudget`)、
   `cfar`(0.2.3:训练集有效格数、与被测格的相关、每格精确 Pfa、带内格数 / 独立观测数 / 每帧期望虚警格;0.2.4:`n_looks`、`pd_target`、`snr_pd90_db`、
   `cfar_loss_db`、`ghosts`(每个鬼目标的 SNR 与 Pd;0.2.31 起每行有滤波前的 `level_dbc`、图上的 `level_map_dbc`、所在处噪底 `floor_dbc`,SNR = 图上电平 − 所在处噪底)、`ghost_detections_per_frame`)。
   0.2.31:`extras["snr_cell_local_db"]` 读目标邻域自己的相噪底(`extras["pn_cell_local_dbc"]`),全图平均的在 `pn_cell_mean_dbc`;`hpf_map_shift_db(cfg, range_m)` 给 IF 高通让某距离处的线相对目标峰多出来的 dB。
@@ -106,12 +107,23 @@ fmcw-gui --no-open --port 0   # 只起服务,打印地址;Ctrl+C 停
 
 | 命令 | 作用 |
 |---|---|
-| `python tools/budget_report.py cfg.yaml [-o out.md] [--json out.json] [--sources]` | 预算一页 |
+| `python tools/budget_report.py cfg.yaml [-o out.md] [--json out.json] [--sources] [--targets scene.yaml]` | 预算一页;`--targets`(0.2.40)用场景文件里的目标整个替换 config 的 |
 | `python tools/fingerprint.py record a.json` / `compare a.json b.json` | 数值指纹(铁律 7) |
 | `python tools/vendor_check.py --strict [--siblings polar_tx=/path]` | vendor 漂移 |
 | `python tools/run_examples.py --smoke` / `--save new/` | 示例冒烟 / 全量存输出 |
 | `python tools/example_drift.py compare new/` / `accept new/` | 哪些文档数字过期 |
 | `python tools/export_lo_profile.py cfg.yaml out.yaml` | 导出 LO 剖面文件 |
+
+**场景文件**(0.2.40,`--targets`;库里是 `fmcw_radar.scene.load_scene` 与 `report.build(cfg, scene)`):一个 YAML 映射,只有 `target`(主目标)和可选的 `extra_targets`(列表)两个键,
+每个目标的字段同 config(`kind`、`range_m`、`velocity_mps`、`angle_deg`、`rcs_dbsm`)。它整个替换 config 的目标,没写的字段取默认值;来源表里没有的类型写 `kind: custom` 加 `rcs_dbsm`。
+报告的 `scene` 节点记 `{"source": "file", "file", "sha256", "n_targets"}`(不用时 `{"source": "config", "n_targets"}`)。
+
+```yaml
+target: {kind: human, range_m: 4.0, velocity_mps: 1.2}
+extra_targets:
+  - {kind: custom, range_m: 4.15, velocity_mps: 2.8, rcs_dbsm: -12.0}
+  - {kind: custom, range_m: 2.5, velocity_mps: 30.0, rcs_dbsm: -25.0}   # 超出 ±v_max:报告标出图上的速度与折叠次数
+```
 
 ## 示例
 

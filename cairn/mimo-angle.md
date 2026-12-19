@@ -181,6 +181,18 @@ authoring_mode: ai_generated
 
 - `engine/statistical.py::target_rows`:每个目标的 ADC 电平、格点 SNR、最强的他者在本格的裙边(窗旁瓣包络 ±0.5 格内取最大,或相噪)与"被遮蔽"判断。
   30 cm 外 +20 dBsm 的车不遮蔽 5 m 人体(裙边 −43.7 dBc);5.05 m 处 −45 dBsm 的点在车的窗裙下(`masked`,`interference_kind = window`)。
+- **遮挡表的三条规则(0.2.40 改的,fmcw_radar#55;数在 `radar_60g_subarray_g36_x10lo` 上,`tests/test_scene.py`)**:
+  (1) 两个目标的多普勒偏移是**图上的**偏移:差值按多普勒 FFT 的周期取模再取近的一侧。原来只折一次,差两个无模糊带以上读成"很远"(5.05 m 的车比人体快 2 × 2 v_max:裕量 +83.05 dB,应为 −15.30)。
+  (2) 相噪项是干扰者拍频音的**全阶**边带(`beat_sideband`,在它自己的 τ 上),不是一阶 S_res/2。离音几格以内一阶按 f² 掉到没有,带内噪声自拍的那一项留着(随 τ⁴);
+      5 m 的车单 chirp 0 / 1 / 2 / 3 格外:时域 −71.1 / −70.8 / −70.4 / −71.0 dBc,全阶 −72.0 / −71.9 / −71.7 / −71.3,一阶 −143 / −89.2 / −83.2 / −79.6。10 m:−62.3 对 −62.9。2 m 处时域比全阶高 3.8 dB(−82 dBc 量级,未追)。
+  (3) 所以**同一距离格的两个目标只靠多普勒分开**:取干扰者的窗裙(多普勒偏移处)与它本格的 LO 噪声(摊到多普勒各格)里高的那个。原来同格内相噪项写成 0 dBc,任何速度都判遮挡。
+  **坑(contains:同格的相噪项不能用一阶公式外推)**:动手时先写了"取一格外的一阶边带当上界",时域高出 18 dB。本格里的噪声不是一阶的。
+- **坑(contains:用 `run_time` 量带剖面文件的 LO 的随机相噪会偏低)**:带 `lo.profile` 文件、event 引擎时,量化两项由确定性曲线带(`lo_noise_split`),逐 chirp 随机的部分比整份剖面低(本例 12–17 dB)。
+  要对闭式,用 `beat_frame(cfg, None, rc=RangeCorrelation(LOProfile.from_config(cfg), cfg.tau_s()))`(`measured_pn_sidelobes` 的做法)。
+- **每个目标在图上的位置(0.2.40)**:`velocity_map_mps` / `doppler_folds`(`RadarConfig.velocity_on_map`,带是 [−v_max, +v_max))、`range_walk_m` / `range_walk_cells`。`doppler_hz` 是物理值不折叠。
+  格点 SNR 与遮挡表都不含走动(ROADMAP P1 #9);时域引擎里其余目标的 LO 噪声用的是主目标的 τ(ROADMAP P1 #10),远处强目标的相噪裙边以遮挡表为准。
+- **外部目标表(0.2.40)**:`fmcw_radar.scene.load_scene(path)` → `Scene`,`report.build(cfg, scene)` / `tools/budget_report.py --targets`。文件只有 `target` 与 `extra_targets` 两个键,整个替换 config 的目标;
+  报告 `scene` 节点记文件名(不带目录)与文件字节的 SHA-256。风扇叶片、墙后鬼目标这类来源表里没有的类型写 `kind: custom` 加 `rcs_dbsm`。
 - 时域 `found_targets`:每个目标在 ±3 距离格 / ±2 多普勒格内找峰。**坑(contains:邻目标的瓣被当成本目标)**:12 cm 外的 −20 dBsm 点原来"找到"的是车的主瓣
   (电平差 +30 dB);改为两目标分格(各自只搜离自己更近的格)且峰必须是距离维局部极大,之后找到 5.434 m −28.4 dB(0.2.12 前 −28.3),对统计 −30.4 dB(车的裙边相干叠加)。
 - CA-CFAR 的蒙卡(`cfar_pd_monte_carlo`,Swerling 0 / 1)对已知噪底闭式:Pd 0.9 处 CFAR 损失 N = 16 **1.35 dB**、N = 32 **0.74 dB**;Swerling 1 的闭式

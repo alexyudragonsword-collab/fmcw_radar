@@ -3,6 +3,20 @@
 本文件按倒序记录实质性进展 —— 最新条目在本行正下方。每条保持简短(数字原值、被推翻的判断、下一步),
 结论沉淀进 `cairn/<topic>.md`。
 
+## 2026-12-19 · 0.2.40:外部目标表 `--targets`、折叠与走动标出来、遮挡表三处修正(fmcw_radar#55;用户:按你建议的做;feat/scene-targets;numbers-move)
+
+- 起因:jcas60 里程碑 2 要点目标场景(人体多散射点、墙后鬼目标、风扇叶片),问目标表住哪、超出 ±v_max 怎么算、帧内走动、参差 PRI。推荐分两步,用户同意;这是第一步。
+- 做法:`fmcw_radar/scene.py`(`load_scene`、`Scene.apply`)+ `report.build(cfg, scene)` + 工具的 `--targets`;报告 `scene` 节点记文件名与 SHA-256。场景整个替换 config 的目标,之后仍是一个 frozen `RadarConfig`(`cairn/architecture-invariants.md` 决策记录)。
+  每行多 `velocity_map_mps` / `doppler_folds` / `range_walk_m` / `range_walk_cells`;`doppler_hz` 仍是物理值。
+- 遮挡表三处(`cairn/mimo-angle.md` §5):折叠取模(k = ±2、3 时 +83.05 → −15.30 dB);同格相噪项 0 dBc → 实际电平(−20.00 → +61.56 dB);相噪项一阶 → 全阶。
+- **被推翻的(我的,动手后)**:先写了"同格内取一格外的一阶边带,是上界"。时域不认:5 m 处本格 −71.1 dBc,一格外的一阶 −89.2。本格里一阶趋于零,剩的是带内噪声自拍(随 τ⁴),
+  `beat_sideband` 早就有(`cairn/range-correlation.md` 写着"统计引擎的旁瓣表与期望 SNR 都用精确谱",遮挡表是漏掉的一处)。全阶对时域:5 / 10 m 0–3 格差 ≤ 1.3 dB,2 m 3.8 dB(−82 dBc 量级,未追)。
+- **量的时候走的弯路**:第一次对时域低了 12–17 dB——用了 `run_time`,带剖面文件的 LO 在那里把量化两项交给确定性曲线(`lo_noise_split`),逐 chirp 随机的部分本来就少;改用 `beat_frame(cfg, None, rc=rc)` 整份剖面合成后对上。
+- 顺带量到、没改(进 ROADMAP):统计引擎无距离走动(30 m/s −3.71 dB,P1 #9);时域引擎所有目标共用主目标的 τ(10 m 的车裙边低 14–15 dB,P1 #10);参差 PRI(P3 #7)。
+- 指纹 3230 里动 4 个(`three_targets`,0.03–0.06 dB);十个示例输出逐字不变。测试 `tests/test_scene.py` 13 条;改坏检查 10 处各自变红;全套 514 通过、1 跳过。
+- 坑:示例在后台跑的时候为了比 main 做了一次 `git stash`,那一轮示例作废重跑。后台有东西在读工作区时不动工作区;要比 main 用另一份检出。
+- 下一步:合并后在 #55 回报 main SHA、`--targets` 的用法与四个新字段、现状三问的实测、三处修正;jcas60 验收后自己关。第二步(另一个 PR):统计引擎加走动损失。
+
 ## 2026-12-07 · 0.2.39:示例 00 在 A 行配置上印两引擎之差(fmcw_radar#53;用户:做吧;feat/example00-row-a;库的数不动)
 
 - 外部验收:jcas60 验收 #50 并关闭(pin `e5e3549`,jcas60#26;重新生成三份报告逐字相同,九项输入逐项相等;A 行 SNR 43.05、隔离 12.89 / 30.89 对上;它认同多出的 0.51 dB 是量化)。
