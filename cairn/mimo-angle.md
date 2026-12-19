@@ -179,8 +179,8 @@ authoring_mode: ai_generated
 
 ## 5. 多目标与 CFAR 曲线
 
-- `engine/statistical.py::target_rows`:每个目标的 ADC 电平、格点 SNR、最强的他者在本格的裙边(窗旁瓣包络 ±0.5 格内取最大,或相噪)与"被遮蔽"判断。
-  30 cm 外 +20 dBsm 的车不遮蔽 5 m 人体(裙边 −43.7 dBc);5.05 m 处 −45 dBsm 的点在车的窗裙下(`masked`,`interference_kind = window`)。
+- `engine/statistical.py::target_rows`:每个目标的 ADC 电平、格点 SNR、最强的他者在本格的裙边(它边走边成的响应在本格 ±0.5 格内取最大,或相噪)与"被遮蔽"判断。
+  30 cm 外 +20 dBsm 的车不遮蔽 5 m 人体(裙边 −43.4 dBc;0.2.40 及以前印 −43.7,那时裙边取的是静止窗的包络,0.2.41 起是那个目标自己边走边成的响应在受害者一格内的最大值,见下面「帧内走动」);5.05 m 处 −45 dBsm 的点在车的窗裙下(`masked`,`interference_kind = window`)。
 - **遮挡表的三条规则(0.2.40 改的,fmcw_radar#55;数在 `radar_60g_subarray_g36_x10lo` 上,`tests/test_scene.py`)**:
   (1) 两个目标的多普勒偏移是**图上的**偏移:差值按多普勒 FFT 的周期取模再取近的一侧。原来只折一次,差两个无模糊带以上读成"很远"(5.05 m 的车比人体快 2 × 2 v_max:裕量 +83.05 dB,应为 −15.30)。
   (2) 相噪项是干扰者拍频音的**全阶**边带(`beat_sideband`,在它自己的 τ 上),不是一阶 S_res/2。离音几格以内一阶按 f² 掉到没有,带内噪声自拍的那一项留着(随 τ⁴);
@@ -190,7 +190,20 @@ authoring_mode: ai_generated
 - **坑(contains:用 `run_time` 量带剖面文件的 LO 的随机相噪会偏低)**:带 `lo.profile` 文件、event 引擎时,量化两项由确定性曲线带(`lo_noise_split`),逐 chirp 随机的部分比整份剖面低(本例 12–17 dB)。
   要对闭式,用 `beat_frame(cfg, None, rc=RangeCorrelation(LOProfile.from_config(cfg), cfg.tau_s()))`(`measured_pn_sidelobes` 的做法)。
 - **每个目标在图上的位置(0.2.40)**:`velocity_map_mps` / `doppler_folds`(`RadarConfig.velocity_on_map`,带是 [−v_max, +v_max))、`range_walk_m` / `range_walk_cells`。`doppler_hz` 是物理值不折叠。
-  格点 SNR 与遮挡表都不含走动(ROADMAP P1 #9);时域引擎里其余目标的 LO 噪声用的是主目标的 τ(ROADMAP P1 #10),远处强目标的相噪裙边以遮挡表为准。
+  时域引擎里其余目标的 LO 噪声用的是主目标的 τ(ROADMAP P1 #10),远处强目标的相噪裙边以遮挡表为准。
+  **更正(0.2.41)**:原写"格点 SNR 与遮挡表都不含走动(ROADMAP P1 #9)",0.2.41 做了,见下一条。
+- **帧内走动(0.2.41,`processing/moving.py::MovingTarget`,`tests/test_moving.py`;数在 `radar_60g_subarray_g36_x10lo` 上:帧 6.4 ms、c/2B 3.75 cm、v_max 12.49 m/s)**:
+  时域引擎的时延是 `2 (R + v t) / c`,`MovingTarget` 把同一个无噪声拍频相位逐 chirp 写出来(`2π(f0 τ + S τ t − S τ²/2)`),过距离窗 × 多普勒窗,在任意(拍频,多普勒)上求值。
+  (1) **走动损失**(连续峰对静止目标):5 m、v = 0 / 2 / 6 / 12 / 14 / 20 / 30 / 45 m/s → 0.00 / 0.02 / 0.19 / 0.74 / 0.99 / 1.90 / 3.73 / 6.39 dB(走 0 / 0.3 / 1.0 / 2.0 / 2.4 / 3.4 / 5.1 / 7.7 格);±v 相同;跟格数走不跟速度走。
+  (2) **格点损失** `grid_loss_db`(补零网格上最强一格对静止目标的峰)取代原来的两项 scalloping 进"格点上的期望":对时域 +0.00 / +0.12 / +0.09 / −0.08 / −0.07 / +0.04 / −0.09 / −0.07 dB(同上速度;0.2.40 是 … −0.75 / −1.02 / −1.74 / −3.71 / −6.09)。
+      `radar_60g_sensing` 2 / 30 m/s +0.07 / −0.21;`radar_77g_automotive` −10 / −40 m/s −0.12 / −0.18。静止目标的期望也动了 0.018 dB(2 m/s 走 0.3 格),77 GHz 那份 0.13 dB。
+  (3) **峰读在哪**:`R + v·t_k + v·(f0 + 2 S t_c) / S`,t_k、t_c 是多普勒窗与距离窗的重心;DFT-even 的 Hann 下 = `R + v·N·PRI/2 + v·f_end/S`。30 m/s → 5.1425 m(时域 5.143);报告的 `range_map_m`。
+      **坑(contains:重心不是采样中点)**:先写的是"采样中点 + v f0/S",30 m/s 差 3 mm——DFT-even 窗的重心在 N/2 而不是 (N−1)/2,耦合项里的频率是窗重心处的两倍斜率项,合起来是 f_end。
+  (4) **预算不动**:`snr_cell_db` / `pd` 仍是静止目标的(链路预算各行照旧);走动是显式的一项——`targets[].range_walk_loss_db` / `snr_cell_moving_db` / `pd_moving`,报告 `detection` 同名三项,`target.range_map_m`。
+  (5) **遮挡表**用每个干扰者自己边走边成的响应在受害者图上位置(`range_map_m`、折叠后的多普勒)±0.5 格内的最大值,受害者自己的峰扣它的走动损失。人体 5 m 2 m/s + 5.05 m 的车,车速 2 + k × 2 v_max:
+      k = 0 / +1 / −1 / +2 / −2 → 裕量 −15.75 / +43.60 / −10.85 / +65.02 / +24.45 dB;时域 −16.47 / +41.79 / −10.15 / +57.73 / +26.98。
+      **被推翻的(0.2.40 的规则 (1))**:"k ≠ 0 与 k = 0 同为 −15.30 dB(遮挡)"只对折叠而不走动的目标成立。折 k 次的车一帧多走 k × 4.3 格,峰被抹开、读数的距离也挪了(每折一次 +v·4.75 ms ≈ 11.9 cm),落不到人体那一格上;只有 k = −1 仍遮挡。
+      没对上的两处在 ROADMAP P1 #9:k = +2 差 7.3 dB(都判不遮挡);同格的车(5.00 / 5.02 m、8 m/s)表 +64.43 / +66.23、时域 +61.70 / +62.65——换成理想 chirp(`lo.engine: ideal`)时域车的裙边 −84.03 / −87.39 dBc,表 −84.45 / −86.18(1.3 dB 内);环路的 chirp 下时域 −80.98 / −83.07,多出的 3–4 dB 表里没有。
 - **外部目标表(0.2.40)**:`fmcw_radar.scene.load_scene(path)` → `Scene`,`report.build(cfg, scene)` / `tools/budget_report.py --targets`。文件只有 `target` 与 `extra_targets` 两个键,整个替换 config 的目标;
   报告 `scene` 节点记文件名(不带目录)与文件字节的 SHA-256。风扇叶片、墙后鬼目标这类来源表里没有的类型写 `kind: custom` 加 `rcs_dbsm`。
 - 时域 `found_targets`:每个目标在 ±3 距离格 / ±2 多普勒格内找峰。**坑(contains:邻目标的瓣被当成本目标)**:12 cm 外的 −20 dBsm 点原来"找到"的是车的主瓣

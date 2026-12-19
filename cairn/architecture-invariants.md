@@ -28,6 +28,8 @@ polar_tx(main,现 pin b007e60;最初 7057738)被 vendor 进来做 chirp 发生�
    (对象层面同一个数组),残余逐位为零。
 3. **统计引擎是主引擎。** 雷达方程 + 窗的相干增益给格点 SNR;相噪旁瓣 = 残余 PSD/2 × 窗的等效噪声带宽;非线性旁瓣 = 误差曲线喂一次 FFT。
    时域引擎(5 GS/s 包络、真混频、砖墙 IF、ADC 量化)只做一致性检查:三个距离 < 1 dB(实测 −0.3 … −0.4 dB,见 LOG)。
+   范围(0.2.41):目标在一帧里走过多个距离格时也成立——期望里的格点损失按边走边成的响应算(`processing/moving.py`),0–45 m/s(0–7.7 格)对时域 ±0.12 dB。
+   0.2.40 及以前只对走动不到一格左右的目标成立(30 m/s 差 −3.71 dB)。
 4. **chirp 非线性从环路来。** `chirp/engine.py` 直接驱动 vendored `ADPLL.simulate(mod_freq=...)`,`freq_out` 就是瞬时频率误差曲线;
    解析二次项是 `quadratic_reference`,带 `engine="quadratic"` 标签,引擎目录里没有任何调用(`test_law4_*`)。
 5. **目标是输入不是模型。** 点目标四个数由 config 给;RCS 取 `rcs.<kind>_dbsm`(人体 spec、乘用车 derived,0.2.13 起经 spec_sources;角反射器是本库自选的测试目标,assumed)。外部来源的数全在 `data/sources.yaml`;0.2.8 起其中五条(60 GHz 的发射功率、NF、两个压缩点、隔离)
