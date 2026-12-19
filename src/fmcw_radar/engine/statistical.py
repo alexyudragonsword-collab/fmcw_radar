@@ -327,71 +327,78 @@ def ideal_profile(cfg: RadarConfig, name: str | None = None) -> dict:
 
 
 def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: tuple[float, float] = (0.0, 0.0)) -> list[dict]:
-    """One row per point target: its own budget, cell position, and the
-    masking by the others -- the strongest interferer's response at this
-    target's cell (the range window's sidelobe at the range offset times
-    the Doppler window's at the Doppler offset, the LO's residual noise at
-    the range offset through range correlation at the interferer's tau,
-    whichever is higher) relative to this target's own level.  A target
-    whose margin is negative sits under another's skirt.
+    """One row per point target: its own budget, where it reads on the map,
+    what moving during the frame costs it, and the masking by the others --
+    the strongest interferer's response at this target's place (its
+    range-Doppler response there, or its LO noise at the range offset
+    through range correlation at its own tau, whichever is higher) relative
+    to this target's own peak.  A target whose margin is negative sits
+    under another's skirt.
 
-    The Doppler offset between two targets is the offset on the map: both
-    velocities folded into the unambiguous band, however many times.  The
-    LO noise is the interferer's beat sideband with every order in
+    Every target is taken as it moves (``processing.moving.MovingTarget``):
+    its peak is where the map shows it (``range_map_m``: the mid-frame range
+    plus the Doppler's share of the beat; ``velocity_map_mps`` /
+    ``doppler_folds``: the velocity folded into the unambiguous band) and
+    lower than a standing target's by ``range_walk_loss_db``
+    (``snr_cell_moving_db``, ``pd_moving``: the budget's with that loss;
+    ``snr_cell_db`` and ``pd`` stay the budget's, a target that keeps its
+    cell).  An interferer's response at another target's place is its own
+    moving one, so a target walking through range cells lays its Doppler
+    skirt on all of them, and the Doppler offset between two targets is the
+    offset on the map however many times either velocity folds.
+
+    The LO noise is the interferer's beat sideband with every order in
     (``beat_sideband``), not the first-order ``S_res / 2``: within a few
     bins of the tone the first order falls as f^2 while the in-band noise
     beating with itself stays, and in the tone's own range bin that is all
     there is -- so two targets in one range bin are separated by Doppler
-    alone, the other's window skirt at the Doppler offset or its LO noise
-    spread over the Doppler cells, whichever is higher.
-
-    ``velocity_map_mps`` / ``doppler_folds`` say where the row reads on the
-    map; ``range_walk_m`` (``range_walk_cells``, of c/2B) how far it moves
-    over the frame.  The row's SNR does not include what the walk costs
-    (the time engine has it, this engine does not: ROADMAP)."""
+    alone."""
     import dataclasses
 
-    from ..processing.windows import spectrum_db
+    from ..processing.moving import MovingTarget
 
     n, m = cfg.n_samples, cfg.chirp.n_chirps // n_tx
     df = cfg.rx.adc_fs_hz / n
-    dfd = 1.0 / (cfg.chirp.pri_s * n_tx * m)
-    bins_r, w_r = spectrum_db(range_window(cfg.processing.window_range, n, cfg.n_blank), 16)
-    bins_d, w_d = spectrum_db(window(cfg.processing.window_doppler, m), 16)
     enbw = enbw_bins(range_window(cfg.processing.window_range, n, cfg.n_blank)) * df
     cell_off = -coherent_gain_db(window(cfg.processing.window_doppler, m))
-    rows = []
+    rows, movers = [], []
     for t in cfg.targets:
         c = dataclasses.replace(cfg, target=t, extra_targets=())
         b = with_compression(link_budget(c), *squeeze)          # every echo is weak against the leakage: the same loss
         v_map, folds = cfg.velocity_on_map(t.velocity_mps)
+        mv = MovingTarget(cfg, t.range_m, t.velocity_mps, n_tx)
+        pk = mv.peak()
+        movers.append(mv)
+        snr = b.snr_cell_db - 10.0 * math.log10(n_tx)
         rows.append({"kind": t.kind, "range_m": t.range_m, "velocity_mps": t.velocity_mps, "angle_deg": t.angle_deg,
-                     "velocity_map_mps": v_map, "doppler_folds": folds, "range_walk_m": cfg.range_walk_m(t.velocity_mps),
+                     "velocity_map_mps": v_map, "doppler_folds": folds, "range_map_m": pk["range_map_m"],
+                     "range_walk_m": cfg.range_walk_m(t.velocity_mps),
                      "range_walk_cells": cfg.range_walk_m(t.velocity_mps) / (C0 / (2.0 * cfg.band.sweep_hz)),
+                     "range_walk_loss_db": pk["walk_loss_db"],
                      "rcs_dbsm": b.rcs_dbsm, "rcs_source": b.inputs["rcs_dbsm"][1], "beat_hz": c.beat_hz(),
                      "doppler_hz": c.doppler_hz(), "ps_adc_dbm": b.ps_adc_dbm, "hpf_db": b.hpf_db,
-                     "snr_cell_db": b.snr_cell_db - 10.0 * math.log10(n_tx), "pd": float(pd_swerling0(b.snr_cell_db - 10.0 * math.log10(n_tx), cfg.processing.cfar_pfa)),
+                     "snr_cell_db": snr, "pd": float(pd_swerling0(snr, cfg.processing.cfar_pfa)),
+                     "snr_cell_moving_db": snr - pk["walk_loss_db"],
+                     "pd_moving": float(pd_swerling0(snr - pk["walk_loss_db"], cfg.processing.cfar_pfa)),
                      "in_if_band": bool(c.beat_hz() <= cfg.rx.if_bw_hz)})
-    sidebands: dict[int, object] = {}                       # each interferer's beat sideband at its own round trip
+    beat_map = np.array([mv.peak()["beat_map_hz"] for mv in movers])
+    dop_map = np.array([mv.peak()["doppler_map_hz"] for mv in movers])
+    several = len(rows) > 1
+    # each target's response at every other one's place, and its beat sideband at its own round trip
+    skirts = [mv.response_db(beat_map, dop_map) for mv in movers] if several else []
+    sidebands = [beat_sideband(cfg, RangeCorrelation(rc.profile, cfg.tau_s(o["range_m"]))) for o in rows] if several else []
     for i, r in enumerate(rows):
         worst = None
+        own = r["ps_adc_dbm"] - r["range_walk_loss_db"]         # this target's own peak, as it moves
         for j, o in enumerate(rows):
             if j == i:
                 continue
-            d_r = abs(r["beat_hz"] - o["beat_hz"]) / df
-            d_d = (abs(r["doppler_hz"] - o["doppler_hz"]) / dfd) % m if m > 1 else 0.0       # on the map: modulo the Doppler FFT
-            d_d = min(d_d, m - d_d)
-            # the window's skirt at that offset: the lobe's envelope within half a bin (a DFT-even window's
-            # spectrum is exactly zero at whole-bin offsets, where a plain lookup would read nothing)
-            side = _envelope(bins_r, w_r, d_r) + (_envelope(bins_d, w_d, d_d) if m > 1 else 0.0)
-            if j not in sidebands:
-                sidebands[j] = beat_sideband(cfg, RangeCorrelation(rc.profile, cfg.tau_s(o["range_m"])))
-            pn = float(sidebands[j].sidelobe_dbc(r["beat_hz"] - o["beat_hz"], enbw)) + cell_off
+            pn = float(sidebands[j].sidelobe_dbc(beat_map[i] - beat_map[j], enbw)) + cell_off
             # at the ADC, after the IF high-pass: the other target's window skirt is its own tone's (filtered at its
             # beat); its phase-noise skirt is noise at *this* target's beat, filtered where this target is
-            via_window = o["ps_adc_dbm"] + side
+            via_window = o["ps_adc_dbm"] + float(skirts[j][i])
             via_pn = o["ps_adc_dbm"] + o["hpf_db"] + pn - r["hpf_db"]
-            lvl = max(via_window, via_pn) - r["ps_adc_dbm"]
+            lvl = max(via_window, via_pn) - own
             if worst is None or lvl > worst[1]:
                 worst = (j, lvl, "window" if via_window >= via_pn else "phase noise")
         r["interferer"] = None if worst is None else worst[0]
@@ -400,11 +407,6 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
         r["margin_db"] = None if worst is None else -worst[1]
         r["masked"] = bool(worst is not None and worst[1] > 0.0)
     return rows
-
-
-def _envelope(bins: np.ndarray, spec_db: np.ndarray, offset: float) -> float:
-    sel = np.abs(bins - offset) <= 0.5
-    return float(spec_db[sel].max()) if np.any(sel) else -300.0
 
 
 def angle_metrics(cfg: RadarConfig, snr_cell_db: float, snr_chirp_db: float | None = None,
@@ -569,9 +571,18 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
         window_sidelobe_db=peak_sidelobe_db(cfg.processing.window_range, n, cfg.processing.range_pad, cfg.n_blank),
         pn_floor=pn_floor_table(cfg, rc=rc), pn_rms_rad=rc.rms_residual_rad(f1, f2), lo_rms_rad=prof.rms_phase_rad(f1, f2))
     sc_r, sc_d = scalloping_loss_db(cfg)
-    res.extras["scalloping_range_db"] = sc_r
+    res.extras["scalloping_range_db"] = sc_r                    # a standing target at the config's range: descriptors
     res.extras["scalloping_doppler_db"] = sc_d
-    res.extras["snr_cell_on_grid_db"] = budget.snr_cell_db - sc_r - sc_d
+    # the target as it moves during the frame: its strongest cell on the grid reads this much under the budget's SNR --
+    # the scalloping at where it really reads plus what walking through range cells costs (until 0.2.41 the two
+    # scalloping terms above, a target that stays where the config puts it: 3.7 dB short at 5 cells of walk)
+    from ..processing.moving import MovingTarget
+
+    moving = MovingTarget(cfg, cfg.target.range_m, cfg.target.velocity_mps).peak()
+    res.extras["range_walk_loss_db"] = moving["walk_loss_db"]
+    res.extras["grid_loss_db"] = moving["grid_loss_db"]
+    res.extras["range_map_m"] = moving["range_map_m"]
+    res.extras["snr_cell_on_grid_db"] = budget.snr_cell_db - moving["grid_loss_db"]
     # what a map-wide noise estimate sees: the thermal floor plus the LO's
     # residual noise averaged over the band (outside the target's own lobe)
     pn_cell = pn_floor_mean_cell(cfg, rc, 25.0 * cfg.range_resolution_m)

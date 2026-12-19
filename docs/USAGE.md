@@ -27,7 +27,7 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
 - `run_statistical(cfg, chirp=None)` → `StatResult`:`budget`(雷达方程逐行)、`snr_cell_db`、`pd`、`range_res_*`、`pn_floor{offset: (per bin, per cell)}`、
   `nonlinearity`、`chirp`、`extras["snr_cell_expected_db"]`(扣格点失配、带内相噪、拍频音相干损失后时域引擎该读到的数);
   里程碑 2:`targets`(每目标一行:电平、格点 SNR、最强他者的裙边、`masked`;0.2.40 起还有 `velocity_map_mps` / `doppler_folds`(超出 ±v_max 的速度在图上读到哪、折了几次;`doppler_hz` 是不折叠的 2v/λ)
-  与 `range_walk_m` / `range_walk_cells`(一帧里走过的距离;格点 SNR 不含它的损失))、`angle`(孔径、波束宽、CRLB、TDM 偏差、互耦偏差、斜视;0.2.2 起还有本估计器的期望散布 `sigma_expected_deg` 与四个因子 `factor_*`)、`leakage`(`LeakageBudget`)、
+  与 `range_walk_m` / `range_walk_cells`(一帧里走过的距离);0.2.41 起还有 `range_map_m`(峰在图上读到的距离)、`range_walk_loss_db`、`snr_cell_moving_db`、`pd_moving`——`snr_cell_db` / `pd` 仍是静止目标的,带走动的是后两个,遮挡判断按走动后的响应)、`angle`(孔径、波束宽、CRLB、TDM 偏差、互耦偏差、斜视;0.2.2 起还有本估计器的期望散布 `sigma_expected_deg` 与四个因子 `factor_*`)、`leakage`(`LeakageBudget`)、
   `cfar`(0.2.3:训练集有效格数、与被测格的相关、每格精确 Pfa、带内格数 / 独立观测数 / 每帧期望虚警格;0.2.4:`n_looks`、`pd_target`、`snr_pd90_db`、
   `cfar_loss_db`、`ghosts`(每个鬼目标的 SNR 与 Pd;0.2.31 起每行有滤波前的 `level_dbc`、图上的 `level_map_dbc`、所在处噪底 `floor_dbc`,SNR = 图上电平 − 所在处噪底)、`ghost_detections_per_frame`)。
   0.2.31:`extras["snr_cell_local_db"]` 读目标邻域自己的相噪底(`extras["pn_cell_local_dbc"]`),全图平均的在 `pn_cell_mean_dbc`;`hpf_map_shift_db(cfg, range_m)` 给 IF 高通让某距离处的线相对目标峰多出来的 dB。
