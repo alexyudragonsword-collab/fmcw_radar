@@ -10,11 +10,18 @@ from __future__ import annotations
 
 from .config.schema import RadarConfig
 from .engine.statistical import REPORT_OFFSETS_M, StatResult, hpf_map_shift_db, run_statistical
+from .scene import Scene, config_scene
 from .sources import all_entries
 
 
-def report(cfg: RadarConfig, st: StatResult) -> dict:
+def report(cfg: RadarConfig, st: StatResult, scene: Scene | None = None) -> dict:
+    """``scene``: the target table ``cfg``'s targets were taken from, when it
+    was not the config's own (``build`` applies it); the report records it."""
+    if scene is not None and (scene.target, scene.extra_targets) != (cfg.target, cfg.extra_targets):
+        raise ValueError(f"report: the targets of this config are not the scene's ({scene.file}); apply the scene first "
+                         f"(report.build does), or the report would name a file its numbers did not come from")
     b = st.budget
+    v_map, folds = cfg.velocity_on_map()
     placeholders = {k: {"value": v, "source": src} for k, (v, src) in b.inputs.items()}
     out = {
         "radar": {"band": cfg.band.kind, "center_ghz": cfg.band.center_hz / 1e9, "sweep_ghz": cfg.band.sweep_hz / 1e9,
@@ -32,7 +39,13 @@ def report(cfg: RadarConfig, st: StatResult) -> dict:
                    "angle_deg": cfg.target.angle_deg,
                    "rcs_dbsm": b.rcs_dbsm, "rcs_source": b.inputs["rcs_dbsm"][1], "beat_khz": st.beat_hz / 1e3,
                    "doppler_hz": st.doppler_hz, "range_bin": st.range_bin, "doppler_bin": st.doppler_bin,
-                   "in_if_band": st.extras["in_if_band"]},
+                   "in_if_band": st.extras["in_if_band"],
+                   # where it reads on the map: the Doppler FFT folds a velocity beyond +-max_velocity_mps (``doppler_hz`` and
+                   # ``doppler_bin`` above are the physical 2 v / lambda, unfolded), and how far it moves over the frame --
+                   # the SNR below does not include what that walk across range cells costs
+                   "velocity_map_mps": v_map, "doppler_folds": folds, "range_walk_m": cfg.range_walk_m(),
+                   "range_walk_cells": cfg.range_walk_m() / st.range_res_rect_m},
+        "scene": config_scene(cfg) if scene is None else scene.provenance(),
         "inputs": placeholders,
         "budget": [{"term": lab, "value": v, "unit": u} for lab, v, u in b.as_rows()],
         # the same rows with the EIRP held to the governing regulatory tier's limit (None where no rule applies)
@@ -181,8 +194,17 @@ def to_markdown(rep: dict) -> str:
              f"Target: {T['kind']} at {T['range_m']:g} m, {T['velocity_mps']:+g} m/s, RCS {T['rcs_dbsm']:g} dBsm "
              f"(source: {T['rcs_source']}); beat {T['beat_khz']:.1f} kHz (bin {T['range_bin']:.1f}"
              f"{'' if T['in_if_band'] else ', OUTSIDE the IF band'}), Doppler {T['doppler_hz']:+.1f} Hz "
-             f"(bin {T['doppler_bin']:+.2f}).", "",
-             "## Link budget (radar equation)", ""]
+             f"(bin {T['doppler_bin']:+.2f}).", ""]
+    S = rep.get("scene") or {}
+    if S.get("source") == "file":
+        lines += [f"Targets: from `{S['file']}` ({S['n_targets']} targets, SHA-256 `{S['sha256']}`), in the place of the config's own.", ""]
+    if T.get("doppler_folds"):
+        lines += [f"The target is beyond the unambiguous velocity: on the map it reads {T['velocity_map_mps']:+.2f} m/s "
+                  f"(folded {T['doppler_folds']:+d} x {2.0 * R['max_velocity_mps']:.2f} m/s); the map alone cannot tell.", ""]
+    if T.get("range_walk_cells", 0.0) >= 1.0:
+        lines += [f"The target moves {T['range_walk_m'] * 100:.1f} cm over the frame, {T['range_walk_cells']:.1f} range cells of c/2B: "
+                  "the SNR and Pd below do not include what that walk costs (the time engine has it; see ROADMAP).", ""]
+    lines += ["## Link budget (radar equation)", ""]
     capped = rep.get("budget_capped")
     if capped:
         lines += ["| term | as configured | at the regulatory limit | unit |", "|---|---:|---:|---|"]
@@ -261,10 +283,12 @@ def to_markdown(rep: dict) -> str:
     T2 = rep.get("targets") or []
     if len(T2) > 1:
         lines += ["", "## Targets (milestone 2)", "",
-                  "| # | kind | range [m] | velocity [m/s] | angle [deg] | RCS [dBsm] | cell SNR [dB] | Pd | strongest other's skirt here [dBc] | by | masked |",
-                  "|---:|---|---:|---:|---:|---:|---:|---:|---:|---|---|"]
+                  "| # | kind | range [m] | velocity [m/s] | on the map [m/s] | walk [cells] | angle [deg] | RCS [dBsm] | cell SNR [dB] | Pd | strongest other's skirt here [dBc] | by | masked |",
+                  "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
         for i, t in enumerate(T2):
-            lines.append(f"| {i} | {t['kind']} | {t['range_m']:g} | {t['velocity_mps']:+g} | {t['angle_deg']:g} | {t['rcs_dbsm']:g} | "
+            on_map = f"{t['velocity_map_mps']:+.2f}" + (f" ({t['doppler_folds']:+d} fold)" if t["doppler_folds"] else "")
+            lines.append(f"| {i} | {t['kind']} | {t['range_m']:g} | {t['velocity_mps']:+g} | {on_map} | "
+                         f"{t['range_walk_cells']:.1f} | {t['angle_deg']:g} | {t['rcs_dbsm']:g} | "
                          f"{t['snr_cell_db']:.1f} | {t['pd']:.4f} | "
                          + (f"{t['interference_dbc']:.1f} | {t['interference_kind']} (#{t['interferer']}) | {'yes' if t['masked'] else 'no'} |"
                             if t["interferer"] is not None else "- | - | no |"))
@@ -350,8 +374,12 @@ def sources_markdown() -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(cfg: RadarConfig) -> dict:
-    return report(cfg, run_statistical(cfg))
+def build(cfg: RadarConfig, scene: Scene | None = None) -> dict:
+    """The report of ``cfg``; with ``scene`` its targets are that table's, in
+    the place of the config's own (``scene.load_scene``)."""
+    if scene is not None:
+        cfg = scene.apply(cfg)
+    return report(cfg, run_statistical(cfg), scene)
 
 
 __all__ = ["report", "to_markdown", "sources_markdown", "build", "REPORT_OFFSETS_M"]

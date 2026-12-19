@@ -729,6 +729,22 @@ class RadarConfig:
         v = self.target.velocity_mps if velocity_mps is None else velocity_mps
         return 2.0 * v / self.band.wavelength_m
 
+    def velocity_on_map(self, velocity_mps: float | None = None) -> tuple[float, int]:
+        """``(velocity read on the map, folds)``: the Doppler FFT samples the
+        target once per PRI_tx, so a velocity beyond ``+-max_velocity_mps``
+        reads ``v - folds x 2 max_velocity_mps``, in [-max, +max).  The map
+        alone cannot tell the folds; the report states them because it knows
+        the target it was given."""
+        v = self.target.velocity_mps if velocity_mps is None else velocity_mps
+        span = 2.0 * self.max_velocity_mps
+        folds = math.floor((v + 0.5 * span) / span)
+        return v - folds * span, int(folds)
+
+    def range_walk_m(self, velocity_mps: float | None = None) -> float:
+        """How far the target moves radially over the frame, ``|v| x n_chirps x PRI``."""
+        v = self.target.velocity_mps if velocity_mps is None else velocity_mps
+        return abs(v) * self.chirp.n_chirps * self.chirp.pri_s
+
     def time_chirps(self) -> int:
         n = self.sim.time_n_chirps
         return self.chirp.n_chirps if n is None else min(n, self.chirp.n_chirps)

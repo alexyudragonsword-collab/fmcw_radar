@@ -4,6 +4,7 @@
     python tools/budget_report.py configs/radar_60g_sensing.yaml -o budget.md
     python tools/budget_report.py configs/radar_77g_automotive.yaml --json budget.json
     python tools/budget_report.py configs/radar_60g_sensing.yaml --sources
+    python tools/budget_report.py configs/radar_60g_sensing.yaml --targets scene.yaml --json budget.json
 
 d2d_link's ``tools/budget_report.py`` method.  Everything comes from the
 config and the statistical engine (invariants #1, #3): the radar equation
@@ -12,6 +13,11 @@ SNR and probability, the LO phase noise after range correlation at a table
 of range offsets (invariant #2), and the chirp's frequency error and the
 range response it leaves (invariant #4).  ``--sources`` appends the whole
 table of sourced numbers.
+
+``--targets`` takes the targets from a scene file instead of the config (a
+mapping with the config's own keys ``target`` and ``extra_targets``, see
+``fmcw_radar/scene.py``): the file's targets replace the config's, all of
+them, and the report records the file's name and SHA-256 under ``scene``.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 from fmcw_radar.config import load_config  # noqa: E402
 from fmcw_radar.report import build, sources_markdown, to_markdown  # noqa: E402
+from fmcw_radar.scene import load_scene  # noqa: E402
 
 
 def main(argv=None) -> int:
@@ -34,9 +41,11 @@ def main(argv=None) -> int:
     ap.add_argument("-o", "--out", type=Path, default=None, help="write Markdown here instead of stdout")
     ap.add_argument("--json", type=Path, default=None, help="also write the report as JSON")
     ap.add_argument("--sources", action="store_true", help="append the table of every sourced number")
+    ap.add_argument("--targets", type=Path, default=None,
+                    help="a scene file whose targets replace the config's (keys: target, extra_targets)")
     args = ap.parse_args(argv)
     cfg = load_config(args.config)
-    rep = build(cfg)
+    rep = build(cfg, None if args.targets is None else load_scene(args.targets))
     md = to_markdown(rep)
     if args.sources:
         md += "\n" + sources_markdown()
