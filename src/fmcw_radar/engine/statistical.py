@@ -333,7 +333,22 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
     the Doppler window's at the Doppler offset, the LO's residual noise at
     the range offset through range correlation at the interferer's tau,
     whichever is higher) relative to this target's own level.  A target
-    whose margin is negative sits under another's skirt."""
+    whose margin is negative sits under another's skirt.
+
+    The Doppler offset between two targets is the offset on the map: both
+    velocities folded into the unambiguous band, however many times.  The
+    LO noise is the interferer's beat sideband with every order in
+    (``beat_sideband``), not the first-order ``S_res / 2``: within a few
+    bins of the tone the first order falls as f^2 while the in-band noise
+    beating with itself stays, and in the tone's own range bin that is all
+    there is -- so two targets in one range bin are separated by Doppler
+    alone, the other's window skirt at the Doppler offset or its LO noise
+    spread over the Doppler cells, whichever is higher.
+
+    ``velocity_map_mps`` / ``doppler_folds`` say where the row reads on the
+    map; ``range_walk_m`` (``range_walk_cells``, of c/2B) how far it moves
+    over the frame.  The row's SNR does not include what the walk costs
+    (the time engine has it, this engine does not: ROADMAP)."""
     import dataclasses
 
     from ..processing.windows import spectrum_db
@@ -349,24 +364,29 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
     for t in cfg.targets:
         c = dataclasses.replace(cfg, target=t, extra_targets=())
         b = with_compression(link_budget(c), *squeeze)          # every echo is weak against the leakage: the same loss
+        v_map, folds = cfg.velocity_on_map(t.velocity_mps)
         rows.append({"kind": t.kind, "range_m": t.range_m, "velocity_mps": t.velocity_mps, "angle_deg": t.angle_deg,
+                     "velocity_map_mps": v_map, "doppler_folds": folds, "range_walk_m": cfg.range_walk_m(t.velocity_mps),
+                     "range_walk_cells": cfg.range_walk_m(t.velocity_mps) / (C0 / (2.0 * cfg.band.sweep_hz)),
                      "rcs_dbsm": b.rcs_dbsm, "rcs_source": b.inputs["rcs_dbsm"][1], "beat_hz": c.beat_hz(),
                      "doppler_hz": c.doppler_hz(), "ps_adc_dbm": b.ps_adc_dbm, "hpf_db": b.hpf_db,
                      "snr_cell_db": b.snr_cell_db - 10.0 * math.log10(n_tx), "pd": float(pd_swerling0(b.snr_cell_db - 10.0 * math.log10(n_tx), cfg.processing.cfar_pfa)),
                      "in_if_band": bool(c.beat_hz() <= cfg.rx.if_bw_hz)})
+    sidebands: dict[int, object] = {}                       # each interferer's beat sideband at its own round trip
     for i, r in enumerate(rows):
         worst = None
         for j, o in enumerate(rows):
             if j == i:
                 continue
             d_r = abs(r["beat_hz"] - o["beat_hz"]) / df
-            d_d = abs(r["doppler_hz"] - o["doppler_hz"]) / dfd
-            d_d = min(d_d, m - d_d) if m > 1 else 0.0
+            d_d = (abs(r["doppler_hz"] - o["doppler_hz"]) / dfd) % m if m > 1 else 0.0       # on the map: modulo the Doppler FFT
+            d_d = min(d_d, m - d_d)
             # the window's skirt at that offset: the lobe's envelope within half a bin (a DFT-even window's
             # spectrum is exactly zero at whole-bin offsets, where a plain lookup would read nothing)
             side = _envelope(bins_r, w_r, d_r) + (_envelope(bins_d, w_d, d_d) if m > 1 else 0.0)
-            rc_o = RangeCorrelation(rc.profile, cfg.tau_s(o["range_m"]))
-            pn = float(rc_o.sidelobe_dbc(max(abs(r["beat_hz"] - o["beat_hz"]), df), enbw)) + cell_off if d_r >= 1.0 else 0.0
+            if j not in sidebands:
+                sidebands[j] = beat_sideband(cfg, RangeCorrelation(rc.profile, cfg.tau_s(o["range_m"])))
+            pn = float(sidebands[j].sidelobe_dbc(r["beat_hz"] - o["beat_hz"], enbw)) + cell_off
             # at the ADC, after the IF high-pass: the other target's window skirt is its own tone's (filtered at its
             # beat); its phase-noise skirt is noise at *this* target's beat, filtered where this target is
             via_window = o["ps_adc_dbm"] + side
