@@ -178,10 +178,12 @@ def _pd_form(lam_pos: float, kn, k: int, coords) -> np.ndarray:
     u = lo[..., None] + span[..., None] * _GL_X
     g = shape[..., None] * u ** 3
     w = np.exp((shape[..., None] - 1.0) * np.log(g) - g - gammaln(shape)[..., None]) * 3.0 * shape[..., None] * u ** 2 * _GL_W
-    w = w / np.sum(w, axis=-1, keepdims=True)
     x = 2.0 * np.maximum(t0[..., None] + theta[..., None] * g, 0.0) / lam_pos
-    sf = _ncx2_sf_where_open(x, 2 * k, np.broadcast_to(np.maximum(2.0 * c[..., 0], 1e-12)[..., None], x.shape))
-    return np.minimum(np.sum(sf * w, axis=-1), 1.0)
+    sf = np.clip(_ncx2_sf_where_open(x, 2 * k, np.broadcast_to(np.maximum(2.0 * c[..., 0], 1e-12)[..., None], x.shape)), 0.0, 1.0)
+    # the weights sum to 1 only to the last place: divide the part over the threshold by the two parts' sum, so that
+    # a target every node sees over it has probability exactly 1 (and one no node sees, exactly 0) on every machine
+    over, under = np.sum(w * sf, axis=-1), np.sum(w * (1.0 - sf), axis=-1)
+    return over / (over + under)
 
 
 class CfarForm:
