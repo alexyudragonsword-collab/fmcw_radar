@@ -181,6 +181,7 @@ authoring_mode: ai_generated
 
 - `engine/statistical.py::target_rows`:每个目标的 ADC 电平、格点 SNR、最强的他者在本格的裙边(它边走边成的响应在本格 ±0.5 格内取最大,或相噪)与"被遮蔽"判断。
   30 cm 外 +20 dBsm 的车不遮蔽 5 m 人体(裙边 −43.4 dBc;0.2.40 及以前印 −43.7,那时裙边取的是静止窗的包络,0.2.41 起是那个目标自己边走边成的响应在受害者一格内的最大值,见下面「帧内走动」);5.05 m 处 −45 dBsm 的点在车的窗裙下(`masked`,`interference_kind = window`)。
+- **`masked` 是提示不是检测结论(0.2.42,fmcw_radar#58)**:每个目标在图的 CA-CFAR 下、整张表都在图上时的 Pd 与门限在 `targets[].cfar`(`cairn/cfar-statistics.md`「目标表上的 CA-CFAR」)。
 - **遮挡表的三条规则(0.2.40 改的,fmcw_radar#55;数在 `radar_60g_subarray_g36_x10lo` 上,`tests/test_scene.py`)**:
   (1) 两个目标的多普勒偏移是**图上的**偏移:差值按多普勒 FFT 的周期取模再取近的一侧。原来只折一次,差两个无模糊带以上读成"很远"(5.05 m 的车比人体快 2 × 2 v_max:裕量 +83.05 dB,应为 −15.30)。
   (2) 相噪项是干扰者拍频音的**全阶**边带(`beat_sideband`,在它自己的 τ 上),不是一阶 S_res/2。离音几格以内一阶按 f² 掉到没有,带内噪声自拍的那一项留着(随 τ⁴);
