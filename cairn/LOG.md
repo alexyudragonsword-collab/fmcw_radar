@@ -8,9 +8,11 @@
 - PR #64 合并(rebase),main `cb972b0`(三个提交:算法 `afc5ef9`、记录与版本号 `0b57f2b`、测试与改坏检查的结果 `cb972b0`);main 的树与 PR 头 `7c8e296` 逐字相同。
 - PR 头上 CI 23 项全过(四个 Python 版本、`test-floor`、`test-android-versions`、GUI、指纹、示例、vendor、lint、apk)。本地改完鬼目标断言后没有从头重跑全套,这一步是 CI 补上的。
 - 没有发版、没有打 tag(没有被要求)。
-- **等用户定的一件事**:要不要在 jcas60 开 issue 告知重新 pin 到 0.2.44 会碰到的三处——`cfar_pd_steady` 删了;手工拼的 `stats` 字典调 `cfar_pd` 不再够用;
-  它自己照一阶式写的函数(`budget.cfar_pd_on_a_steady_level`、`cfar_pd_cells`)与本库现在的数差 0.2 dB。问过一次,还没有答复;没有开。
-- 下一步:本库 ROADMAP 里这一块剩 P1 #3(虚警那一端三个矩说不准)、P1 #11 (a) 按格内位置扫、(g) 数帧进报告。
+- **在 jcas60 开了告知的 issue(用户:做吧)**:jcas60#49,对着它的 main `3fd722e` 逐处查过再写的。重新 pin 会碰到:`cfar_pd_steady` 删了(它自己的代码没有调用);`stats` 多 9 个 `form_*` 键
+  (它的 `budget.cfar_statistics` 直接调 `cfar_statistics_2d`,不用改);它自己照一阶式写的 `budget.cfar_pd_on_a_steady_level` / `cfar_pd_cells` 照常能跑但算的是旧式,
+  它的 `tests/test_studies.py:827` 断言前者等于 vendored 的 `cfar_pd`(1e-4),在格子相关的图上会红——差多少没有在它的 ay 图上量。
+  A 行(它存的 0.2.42 报告 → 0.2.44):所需 12.240 → 12.033 dB,损失 0.491 → 0.284,按 SNR 28.32 → 28.64 m,鬼目标每帧 0.450 → 0.416。不需要它回报;它读过后本库来关。
+- 下一步:jcas60#49 等它读过后关。本库 ROADMAP 里这一块剩 P1 #3(虚警那一端三个矩说不准)、P1 #11 (a) 按格内位置扫、(g) 数帧进报告。
 
 ## 2026-12-23 · 0.2.44:Pd 走 CFAR 判决式本身(用户:按你建议的做;feat/cfar-pd-exact;numbers-move)
 
