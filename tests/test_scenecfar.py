@@ -15,7 +15,7 @@ from fmcw_radar.engine import run_statistical
 from fmcw_radar.engine.statistical import scene_cfar
 from fmcw_radar.engine.timedomain import run_time
 from fmcw_radar.processing.cfarstats import cfar_pd, cfar_pd_steady, cfar_statistics, cfar_statistics_2d
-from fmcw_radar.processing.scenecfar import PHASE_DRAWS, phase_sets
+from fmcw_radar.processing.scenecfar import PHASE_DRAWS, PHASE_DRAWS_MAX, PHASE_SE_TARGET, block_se, phase_sets
 from fmcw_radar.processing.windows import window
 from fmcw_radar.report import build, to_markdown
 
@@ -26,6 +26,11 @@ ROW_A = REPO / "configs" / "radar_60g_subarray_g36_x10lo.yaml"
 WALL = [{"kind": "custom", "range_m": 5.055749, "velocity_mps": 1.980581, "rcs_dbsm": -6.703633},
         {"kind": "custom", "range_m": 5.105197, "velocity_mps": 1.961161, "rcs_dbsm": -15.472002}]
 PRIMARY = {"target.kind": "custom", "target.range_m": 5.0063, "target.velocity_mps": 2.0, "target.rcs_dbsm": -9.978125}
+# the same wall as jcas60 writes it since 0.2.41 (ranges at the first chirp): every target 6.4 mm nearer on the grid,
+# and the target's ceiling at any phase is 0.91 instead of 1 -- "Pd 0.9 needs" goes from +5.5 to +16 dB
+WALL_NOW = [{"kind": "custom", "range_m": 5.04951, "velocity_mps": 1.980581, "rcs_dbsm": -6.725083},
+            {"kind": "custom", "range_m": 5.09902, "velocity_mps": 1.961161, "rcs_dbsm": -15.493036}]
+PRIMARY_NOW = {"target.kind": "custom", "target.range_m": 5.0, "target.velocity_mps": 2.0, "target.rcs_dbsm": -10.0}
 
 
 @pytest.fixture(scope="module")
@@ -59,6 +64,35 @@ def test_the_phase_sets_keep_the_target_at_zero_and_fill_the_circle():
         assert abs(np.mean(np.exp(1j * ph[:, j]))) < 0.02 and abs(np.mean(np.exp(2j * ph[:, j]))) < 0.02
     # two targets' phases are not locked to one another
     assert abs(np.mean(np.exp(1j * (ph[:, 0] - ph[:, 1])))) < 0.05
+    # a longer run carries the same sequence on: what 256 sets gave stays the first 256
+    assert np.array_equal(phase_sets(5, 2, 4 * PHASE_DRAWS)[:PHASE_DRAWS], ph)
+
+
+def test_the_sampling_error_is_the_spread_of_the_blocks():
+    rng = np.random.default_rng(0)
+    v = (rng.uniform(size=4096) < 0.36).astype(float)
+    assert block_se(v) == pytest.approx(math.sqrt(0.36 * 0.64 / 4096), rel=0.5)        # 16 blocks: an estimate good to a third
+    assert block_se(np.full(256, 0.7)) == 0.0 and block_se(np.ones(1)) == 0.0
+
+
+def test_the_series_is_only_summed_where_the_answer_is_not_0_or_1():
+    import fmcw_radar.processing.cfarstats as cs
+    from fmcw_radar.processing.detection import ncx2_sf as real_sf
+
+    # 1e-10: the SciPy the phone runs returns -7.6e-12 for a survival function that is 0 (its 1 - cdf), the shortcut 0
+    rng = np.random.default_rng(3)
+    for nc in (0.5, 40.0, 3e4, 1e7):
+        x = nc * rng.uniform(0.2, 1.8, 4000) + rng.uniform(0.0, 60.0, 4000)
+        assert np.max(np.abs(cs._ncx2_sf_where_open(x, 2, np.full(4000, nc)) - real_sf(x, 2, nc))) < 1e-10
+    assert np.max(np.abs(cs._ncx2_sf_where_open(x, 8, np.full(4000, nc)) - real_sf(x, 8, nc))) < 1e-10
+    sizes = []
+    real = cs._ncx2_sf
+    try:
+        cs._ncx2_sf = lambda x, df, nc: (sizes.append(np.size(x)), real(x, df, nc))[1]
+        cs._ncx2_sf_where_open(3e4 * rng.uniform(0.2, 1.8, 4000), 2, np.full(4000, 3e4))
+    finally:
+        cs._ncx2_sf = real
+    assert 0 < sum(sizes) < 1000                                               # 45 dB of SNR: one point in eight is open
 
 
 def test_a_target_alone_reads_the_reports_own_cfar_figures(base):
@@ -82,6 +116,25 @@ def test_a_target_far_from_the_others_is_not_touched_by_them(base):
     for t in run_statistical(far).targets:
         c = t["cfar"]
         assert abs(c["scene_loss_db"]) < 0.01 and abs(c["scene_loss_geometric_db"]) < 0.01 and c["threshold_rise_db"] < 0.05
+        assert c["phase_draws"] == PHASE_DRAWS and c["pd_scene_se"] < 1e-6 and c["pd90_near_ceiling"] is False
+
+
+def test_many_comparable_interferers_take_more_phase_sets_and_the_row_says_what_error_is_left(base):
+    # jcas60's fan 20 dB above its target (fmcw_radar#58): 64 points, a ceiling of 0.359, and 256 sets said 0.414
+    rng = np.random.default_rng(3)
+    extra = [{"kind": "custom", "range_m": round(5.0 + float(rng.uniform(-4, 4)) * 0.0375, 6),
+              "velocity_mps": round(2.0 + float(rng.uniform(-4, 4)), 6), "rcs_dbsm": -12.0} for _ in range(10)]
+    scene, kept = scene_cfar(apply_overrides(base, {**PRIMARY_NOW, "extra_targets": extra}))
+    r = scene.row(0)
+    assert len(kept) == 11 and 0.3 < r["pd_scene_limit"] < 0.7 and r["snr_pd90_scene_db"] is None
+    assert r["phase_draws"] == PHASE_DRAWS_MAX and 0.001 < r["pd_scene_limit_se"] < 0.02 and 0.001 < r["pd_scene_se"] < 0.02
+    # the first 256 sets alone: an error above what the sequence is carried on for, and an honest one
+    cell, train = scene._powers(0, phase_sets(scene.n_targets, 0, PHASE_DRAWS))
+    over = cell > scene.alpha * train
+    assert block_se(over) > PHASE_SE_TARGET and abs(float(np.mean(over)) - r["pd_scene_limit"]) < 4.0 * block_se(over)
+    # and the map itself, counted
+    mc = scene.monte_carlo(0, 600, seed=4)
+    assert abs(mc["pd"] - r["pd_scene"]) < 3.5 * math.sqrt(r["pd_scene"] * (1.0 - r["pd_scene"]) / 600) + 2.0 * r["pd_scene_se"]
 
 
 def test_the_wall_costs_several_db_and_how_many_depends_on_the_carrier_phases():
@@ -97,6 +150,16 @@ def test_the_wall_costs_several_db_and_how_many_depends_on_the_carrier_phases():
     assert rows[2]["snr_pd90_scene_db"] is None and rows[2]["scene_loss_db"] is None and rows[2]["pd_scene_limit"] < 0.9
     assert rows[2]["pd_scene"] <= rows[2]["pd_scene_limit"] + 0.02 and rows[2]["pd_alone"] > 0.999
     json.dumps(rows, allow_nan=False)                                       # "never" is null, not Infinity
+
+
+def test_a_ceiling_barely_above_the_reference_is_marked_and_its_db_figure_carries_a_large_error():
+    scene, _ = scene_cfar(apply_overrides(load_config(ROW_A), {**PRIMARY_NOW, "extra_targets": WALL_NOW}))
+    a = scene.row(0)
+    assert 0.9 < a["pd_scene_limit"] < 0.95 and a["pd90_near_ceiling"] is True
+    assert a["scene_loss_db"] > 10.0 and a["snr_pd90_scene_se_db"] > 0.3          # dB of sampling error, where 6.4 mm moved it by 10
+    assert scene.row(1)["pd90_near_ceiling"] is False and scene.row(1)["snr_pd90_scene_se_db"] < 0.1
+    md = to_markdown(build(apply_overrides(load_config(ROW_A), {**PRIMARY_NOW, "extra_targets": WALL_NOW})))
+    assert " †" in md and "read the ceiling, not the dB" in md and "| phase sets |" in md and " ± " in md
 
 
 def test_a_shorter_frame_separates_the_three_less_and_puts_a_ceiling_on_the_target(wall):
@@ -131,7 +194,7 @@ def test_the_search_for_pd_090_stays_near_the_answer(wall, monkeypatch):
     real = sc.cfar_pd_steady
     monkeypatch.setattr(sc, "cfar_pd_steady", lambda cell, training, stats: (asked.append(float(np.max(cell))), real(cell, training, stats))[1])
     rows = [scene.row(i) for i in range(3)]
-    assert len(asked) > 100 and 10.0 * math.log10(max(asked)) < max(r["snr_db"] for r in rows) + 8.0     # the row's own SNR, not a far end
+    assert len(asked) > 40 and 10.0 * math.log10(max(asked)) < max(r["snr_db"] for r in rows) + 8.0     # the row's own SNR, not a far end
     assert rows[2]["snr_pd90_scene_db"] is None and rows[1]["snr_pd90_scene_db"] is not None
 
 
@@ -186,9 +249,10 @@ def test_what_is_not_on_one_look_or_not_on_the_map_carries_no_figures(base):
 def test_the_report_carries_the_table_and_says_what_the_skirt_column_is(base):
     rep = build(apply_overrides(base, {**PRIMARY, "extra_targets": WALL}))
     json.dumps(rep["targets"], allow_nan=False)
-    assert all(set(t["cfar"]) >= {"snr_db", "pd_scene", "pd_scene_geometric", "snr_pd90_scene_db", "scene_loss_db", "threshold_rise_db"}
+    assert all(set(t["cfar"]) >= {"snr_db", "pd_scene", "pd_scene_geometric", "snr_pd90_scene_db", "scene_loss_db", "threshold_rise_db",
+                                  "pd_scene_se", "pd_scene_limit_se", "snr_pd90_scene_se_db", "pd90_near_ceiling", "phase_draws"}
                for t in rep["targets"])
     md = to_markdown(rep)
     assert "### The map's CA-CFAR with the whole table on it" in md and "| never |" in md
-    assert "an envelope" in md and "not a detection verdict" in md
+    assert "an envelope" in md and "not a detection verdict" in md and "†" not in md              # the old table: a ceiling of 1
     assert "The map's CA-CFAR with the whole table" not in to_markdown(build(base))      # one target: the CFAR node already says it

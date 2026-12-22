@@ -313,19 +313,35 @@ def to_markdown(rep: dict) -> str:
                       "cells.  A target's carrier phase turns once per half wavelength of range, so every figure is given "
                       "for *any phase* (the others' phases averaged over) and *as given* (the phases the table's ranges give).  "
                       "\"Pd 0.9 needs\" is the SNR this target's cell would read alone at which it reaches Pd 0.9, every echo "
-                      "on the map scaled together; \"never\": no SNR gets there (the ceiling is the Pd without any noise).", "",
+                      "on the map scaled together; \"never\": no SNR gets there (the ceiling is the Pd without any noise).  "
+                      "The figures belong to where the table puts the targets on the grid: half a cell elsewhere they can be "
+                      "several dB different.  \"±\" is the sampling error of the average over the phases (the spread of 16 "
+                      "consecutive blocks of the phase sets; the sets are quadrupled from 256 up to 4096 while a probability's "
+                      "error is above 0.005).", "",
                       "| # | SNR in its cell [dB] | Pd alone | Pd, any phase | Pd, as given | Pd 0.9 needs: alone [dB] | any phase [dB] | as given [dB] | "
-                      "ceiling, any phase | training cells: others' power [dBc] | threshold rise [dB] |",
-                      "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+                      "ceiling, any phase | training cells: others' power [dBc] | threshold rise [dB] | phase sets |",
+                      "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+
+            def pm(x, se, fmt, floor):
+                return format(x, fmt) + (f" ± {se:{fmt}}" if se is not None and se >= floor else "")
+            near = False
             for i, t in enumerate(T2):
                 c = t.get("cfar")
                 if not c:
-                    lines.append(f"| {i} | - | - | - | - | - | - | - | - | - | - |")
+                    lines.append(f"| {i} | - | - | - | - | - | - | - | - | - | - | - |")
                     continue
-                lines.append(f"| {i} | {c['snr_db']:.1f} | {c['pd_alone']:.4f} | {c['pd_scene']:.4f} | {c['pd_scene_geometric']:.4f} | "
-                             f"{num(c['snr_pd90_alone_db'], '.2f')} | {num(c['snr_pd90_scene_db'], '.2f')} | "
-                             f"{num(c['snr_pd90_scene_geometric_db'], '.2f')} | {c['pd_scene_limit']:.3f} | "
-                             f"{'-' if c['training_others_dbc'] is None else format(c['training_others_dbc'], '.1f')} | {c['threshold_rise_db']:.2f} |")
+                near = near or c["pd90_near_ceiling"]
+                needs = "never" if c["snr_pd90_scene_db"] is None else (pm(c["snr_pd90_scene_db"], c["snr_pd90_scene_se_db"], ".2f", 0.005)
+                                                                        + (" †" if c["pd90_near_ceiling"] else ""))
+                lines.append(f"| {i} | {c['snr_db']:.1f} | {c['pd_alone']:.4f} | {pm(c['pd_scene'], c['pd_scene_se'], '.4f', 5e-5)} | "
+                             f"{c['pd_scene_geometric']:.4f} | {num(c['snr_pd90_alone_db'], '.2f')} | {needs} | "
+                             f"{num(c['snr_pd90_scene_geometric_db'], '.2f')} | {pm(c['pd_scene_limit'], c['pd_scene_limit_se'], '.3f', 5e-4)} | "
+                             f"{'-' if c['training_others_dbc'] is None else format(c['training_others_dbc'], '.1f')} | {c['threshold_rise_db']:.2f} | "
+                             f"{c['phase_draws']} |")
+            if near:
+                lines += ["", "† The ceiling is within 0.05 of 0.9: this figure is set by how the curve creeps up to its ceiling, not by "
+                          "the noise.  It moves by many dB -- or to \"never\" -- with where the targets sit within their cells and with "
+                          "the frame length; read the ceiling, not the dB."]
     A = rep.get("angle") or {}
     if A:
         lines += ["", "## Angle (TDM-MIMO virtual array)", "",

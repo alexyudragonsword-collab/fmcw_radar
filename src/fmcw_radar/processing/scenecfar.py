@@ -16,8 +16,15 @@ wavelength of range (2.5 mm at 60 GHz) turns it once, far inside what a
 table of targets knows of a person or a wall.  So every figure comes twice:
 
 - *any phase* (the headline): each other target's phase taken as unknown and
-  averaged over (``PHASE_DRAWS`` points of a fixed, equidistributed
-  sequence -- no random numbers, the same figures every run);
+  averaged over the points of a fixed, equidistributed sequence -- no random
+  numbers, the same figures every run.  ``PHASE_DRAWS`` points to begin
+  with; the average carries a sampling error (the spread of the sequence's
+  ``PHASE_BLOCKS`` consecutive blocks), and while that is above
+  ``PHASE_SE_TARGET`` in a probability the row quotes, the sequence is
+  carried on, four times as long each time, up to ``PHASE_DRAWS_MAX``.  Two
+  or three interferers are settled by the first batch; sixty comparable
+  ones are not (0.414 for a ceiling that is 0.359: jcas60's fan 20 dB above
+  its target, fmcw_radar#58) -- the row gives the error it is left with;
 - *as given*: the phases the table's ranges give, to the digit -- what the
   time engine's frame of the same table holds.
 
@@ -39,6 +46,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from scipy.optimize import brentq
 
 from ..config.schema import RadarConfig
 from .cfar import ca_cfar_2d, cfar_window, threshold_factor
@@ -47,7 +55,11 @@ from .moving import MovingTarget
 from .rd import range_doppler_map
 from .windows import range_window, window
 
-PHASE_DRAWS = 256                       # carrier-phase sets the "any phase" figures average over
+PHASE_DRAWS = 256                       # carrier-phase sets the "any phase" figures begin with
+PHASE_DRAWS_MAX = 4096                  # ... and stop at
+PHASE_BLOCKS = 16                       # consecutive blocks of the sequence whose spread is the sampling error
+PHASE_SE_TARGET = 0.005                 # the sequence is carried on while a quoted probability's error is above this
+PD_CEILING_MARGIN = 0.05                # a ceiling this close above PD_REFERENCE: the "needs" figure is ill-conditioned
 PD_REFERENCE = 0.9                      # the detection probability the "needs" figures are quoted at
 
 
@@ -64,6 +76,18 @@ def phase_sets(n_targets: int, own: int, draws: int = PHASE_DRAWS) -> np.ndarray
     ph = 2.0 * math.pi * np.mod(n * np.sqrt(np.array(primes, dtype=float))[None, :], 1.0)
     ph[:, own] = 0.0
     return ph
+
+
+def block_se(values: np.ndarray) -> float:
+    """Sampling error of the mean of ``values`` (one per phase set, in the sequence's order): the standard deviation
+    of the means of ``PHASE_BLOCKS`` consecutive blocks over ``sqrt(PHASE_BLOCKS)``.  Honest for many phases (the
+    sequence then behaves like independent draws); for two or three it overstates, the sequence being better than
+    that."""
+    v = np.asarray(values, dtype=float)
+    if v.size < 2 * PHASE_BLOCKS:
+        return 0.0
+    b = v[:v.size - v.size % PHASE_BLOCKS].reshape(PHASE_BLOCKS, -1).mean(axis=1)
+    return float(np.std(b, ddof=1) / math.sqrt(PHASE_BLOCKS))
 
 
 class SceneCfar:
@@ -83,6 +107,7 @@ class SceneCfar:
         p = cfg.processing
         self._movers = [MovingTarget(cfg, r, v, 1) for r, v in targets]
         self.n_targets = len(self._movers)
+        self._any_phase: dict[int, dict] = {}
         shape = (cfg.chirp.n_chirps * p.doppler_pad, cfg.n_samples * p.range_pad)
         (h0, _), (h1, _) = cfar_window(shape, p.cfar_guard, p.cfar_train)
         self.mask = training_mask(p.cfar_guard, p.cfar_train, shape)
@@ -121,9 +146,51 @@ class SceneCfar:
         tot = np.exp(1j * phases) @ f
         return np.abs(tot[:, 0]) ** 2, np.mean(np.abs(tot[:, 1:]) ** 2, axis=1)
 
-    def _pd(self, s: float, cell: np.ndarray, train: np.ndarray, shift_db: float = 0.0) -> float:
+    def _pd_each(self, s: float, cell: np.ndarray, train: np.ndarray, shift_db: float = 0.0) -> np.ndarray:
         k = s * 10.0 ** (shift_db / 10.0)
-        return float(np.mean(cfar_pd_steady(k * cell, k * train, self.stats)))
+        return cfar_pd_steady(k * cell, k * train, self.stats)
+
+    def _pd(self, s: float, cell: np.ndarray, train: np.ndarray, shift_db: float = 0.0) -> float:
+        return float(np.mean(self._pd_each(s, cell, train, shift_db)))
+
+    def _any(self, i: int) -> dict:
+        """Target ``i`` among the others at any carrier phase: the phase sets it took, the two powers at each, what
+        Pd 0.9 needs, and the sampling errors of the three probabilities the row quotes (the ceiling, the Pd as
+        things are, the Pd where "needs" was found).  Kept, so ``row`` and ``pd`` read the same sets."""
+        if i in self._any_phase:
+            return self._any_phase[i]
+        _, s = self._field(i)
+        c_own, _ = self._powers(i, np.zeros((1, self.n_targets)), only=i)
+        snr = 10.0 * math.log10(s * float(c_own[0]))
+        need_alone = self._needs(snr, s, *self._powers(i, np.zeros((1, self.n_targets)), only=i))
+        draws = PHASE_DRAWS
+        while True:
+            cell, train = self._powers(i, phase_sets(self.n_targets, i, draws))
+            more = self.n_targets > 1 and draws < PHASE_DRAWS_MAX
+            over = cell > self.alpha * train
+            se = {"limit": block_se(over), "pd": block_se(self._pd_each(s, cell, train)), "need": 0.0}
+            # before the search for "needs" is paid for at this length: is the curve settled half way up -- at the
+            # SNR that gives the target Pd 0.9 alone?
+            if more and (max(se.values()) > PHASE_SE_TARGET or (need_alone is not None and float(np.mean(over)) >= PD_REFERENCE
+                                                                and block_se(self._pd_each(s, cell, train, need_alone)) > PHASE_SE_TARGET)):
+                draws *= 4
+                continue
+            need = self._needs(snr, s, cell, train)
+            if need is not None:
+                se["need"] = block_se(self._pd_each(s, cell, train, need))
+            if more and se["need"] > PHASE_SE_TARGET:
+                draws *= 4
+                continue
+            break
+        need_se_db = None
+        if need is not None and self.n_targets > 1:
+            # the error in dB: the probability's over the curve's slope there (a flat curve under its ceiling: many dB)
+            slope = (self._pd(s, cell, train, need + 0.05) - self._pd(s, cell, train, need - 0.05)) / 0.1
+            need_se_db = se["need"] / slope if slope > 1e-9 else None
+        out = {"draws": draws if self.n_targets > 1 else 1, "cell": cell, "train": train, "need": need, "need_alone": need_alone, "se": se,
+               "need_se_db": need_se_db}
+        self._any_phase[i] = out
+        return out
 
     def _needs(self, snr_db: float, s: float, cell: np.ndarray, train: np.ndarray) -> float | None:
         """How many dB every echo on the map has to change by (the noise staying) for ``PD_REFERENCE``; ``None`` when
@@ -137,6 +204,8 @@ class SceneCfar:
         if float(np.mean(cell > self.alpha * train)) < PD_REFERENCE:
             return None
         lo = -20.0 - snr_db
+        if self._pd(s, cell, train, lo) >= PD_REFERENCE:      # a threshold factor so low that noise alone gets there
+            return lo
         for top in range(20, 121, 10):
             hi = top - snr_db
             if self._pd(s, cell, train, hi) >= PD_REFERENCE:
@@ -144,13 +213,7 @@ class SceneCfar:
             lo = hi
         else:
             return None
-        for _ in range(36):
-            mid = 0.5 * (lo + hi)
-            if self._pd(s, cell, train, mid) < PD_REFERENCE:
-                lo = mid
-            else:
-                hi = mid
-        return 0.5 * (lo + hi)
+        return float(brentq(lambda x: self._pd(s, cell, train, x) - PD_REFERENCE, lo, hi, xtol=1e-9))
 
     def pd(self, i: int, snr_db: float | None = None, phases: str = "any") -> float:
         """Target ``i``'s detection probability at the SNR its cell would read alone (default the row's own; every
@@ -163,8 +226,11 @@ class SceneCfar:
         c_own, _ = self._powers(i, zero, only=i)
         if snr_db is not None:
             s = 10.0 ** (snr_db / 10.0) / float(c_own[0])
-        cell, train = (self._powers(i, zero, only=i) if phases == "alone" else
-                       self._powers(i, zero) if phases == "geometric" else self._powers(i, phase_sets(self.n_targets, i)))
+        if phases == "any":
+            a = self._any(i)
+            cell, train = a["cell"], a["train"]
+        else:
+            cell, train = self._powers(i, zero, only=i) if phases == "alone" else self._powers(i, zero)
         return self._pd(s, cell, train)
 
     def row(self, i: int) -> dict:
@@ -174,12 +240,12 @@ class SceneCfar:
         zero = np.zeros((1, self.n_targets))
         c_own, t_own = self._powers(i, zero, only=i)
         c_geo, t_geo = self._powers(i, zero)
-        c_any, t_any = self._powers(i, phase_sets(self.n_targets, i))
+        a = self._any(i)
+        c_any, t_any = a["cell"], a["train"]
         snr = 10.0 * math.log10(s * float(c_own[0]))
         others_cell = float(np.sum(np.abs(np.delete(f[:, 0], i)) ** 2))
         others_train = float(np.sum(np.mean(np.abs(np.delete(f[:, 1:], i, axis=0)) ** 2, axis=1)))
-        need = {k: self._needs(snr, s, c, t) for k, (c, t) in (("alone", (c_own, t_own)), ("scene", (c_any, t_any)),
-                                                          ("geometric", (c_geo, t_geo)))}
+        need = {"alone": a["need_alone"], "scene": a["need"], "geometric": self._needs(snr, s, c_geo, t_geo)}
 
         def at(x):                                   # a level change -> the SNR its own cell would read alone
             return None if x is None else snr + x
@@ -195,6 +261,13 @@ class SceneCfar:
                 "pd_scene_geometric": self._pd(s, c_geo, t_geo),
                 # with no noise at all the cell beats its threshold or it does not: the ceiling no SNR lifts
                 "pd_scene_limit": float(np.mean(c_any > self.alpha * t_any)),
+                # what the phase average is good to (0 where nothing is averaged): the two probabilities', and the
+                # "needs" figure's in dB -- large where the curve is flat under a ceiling barely above the reference
+                "pd_scene_se": a["se"]["pd"], "pd_scene_limit_se": a["se"]["limit"], "snr_pd90_scene_se_db": a["need_se_db"],
+                # Pd 0.9 is reached, but under a ceiling barely above it: the "needs" figure is set by how the curve
+                # creeps up to that ceiling, and moves by many dB with where the targets sit in their cells
+                "pd90_near_ceiling": bool(need["scene"] is not None
+                                          and float(np.mean(c_any > self.alpha * t_any)) < PD_REFERENCE + PD_CEILING_MARGIN),
                 "pd_scene_geometric_limit": float(c_geo[0] > self.alpha * t_geo[0]),
                 "snr_pd90_alone_db": at(need["alone"]), "snr_pd90_scene_db": at(need["scene"]),
                 "snr_pd90_scene_geometric_db": at(need["geometric"]),
@@ -203,7 +276,7 @@ class SceneCfar:
                 "training_others_dbc": dbc(others_train),
                 # the training mean's expectation with the others over without, any phase (cross terms average out)
                 "threshold_rise_db": 10.0 * math.log10((1.0 + s * (float(t_own[0]) + others_train)) / (1.0 + s * float(t_own[0]))),
-                "phase_draws": PHASE_DRAWS if self.n_targets > 1 else 1}
+                "phase_draws": a["draws"]}
 
     # ------------------------------------------------------------ the check
     def monte_carlo(self, i: int, trials: int, seed: int = 0, snr_db: float | None = None, phases: str = "random",
