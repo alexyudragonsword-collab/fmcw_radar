@@ -125,11 +125,24 @@ class SceneCfar:
         k = s * 10.0 ** (shift_db / 10.0)
         return float(np.mean(cfar_pd_steady(k * cell, k * train, self.stats)))
 
-    def _needs(self, s: float, cell: np.ndarray, train: np.ndarray) -> float | None:
+    def _needs(self, snr_db: float, s: float, cell: np.ndarray, train: np.ndarray) -> float | None:
         """How many dB every echo on the map has to change by (the noise staying) for ``PD_REFERENCE``; ``None`` when
-        no level gets there."""
-        lo, hi = -60.0, 120.0
-        if self._pd(s, cell, train, hi) < PD_REFERENCE:
+        no level gets there.  ``snr_db``: what the target's cell reads alone as things are -- the search is laid out
+        in that SNR.
+
+        Whether any level gets there is read off the field itself (with the noise gone the cell beats its threshold
+        or it does not), and the search climbs from 20 dB in 10 dB steps instead of starting from a far end: the
+        non-central chi-square of the SciPy the phone runs (1.8.1) takes a time that grows as the square root of the
+        SNR -- 10 s for one call at 90 dB -- so a probe at 120 dB that only confirms "yes" cost 20 s a row there."""
+        if float(np.mean(cell > self.alpha * train)) < PD_REFERENCE:
+            return None
+        lo = -20.0 - snr_db
+        for top in range(20, 121, 10):
+            hi = top - snr_db
+            if self._pd(s, cell, train, hi) >= PD_REFERENCE:
+                break
+            lo = hi
+        else:
             return None
         for _ in range(36):
             mid = 0.5 * (lo + hi)
@@ -165,7 +178,7 @@ class SceneCfar:
         snr = 10.0 * math.log10(s * float(c_own[0]))
         others_cell = float(np.sum(np.abs(np.delete(f[:, 0], i)) ** 2))
         others_train = float(np.sum(np.mean(np.abs(np.delete(f[:, 1:], i, axis=0)) ** 2, axis=1)))
-        need = {k: self._needs(s, c, t) for k, (c, t) in (("alone", (c_own, t_own)), ("scene", (c_any, t_any)),
+        need = {k: self._needs(snr, s, c, t) for k, (c, t) in (("alone", (c_own, t_own)), ("scene", (c_any, t_any)),
                                                           ("geometric", (c_geo, t_geo)))}
 
         def at(x):                                   # a level change -> the SNR its own cell would read alone
