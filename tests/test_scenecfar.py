@@ -121,6 +121,20 @@ def test_the_closed_form_follows_a_monte_carlo_of_the_map_itself(wall, snr_db, h
     assert abs(mc["pd"] - closed) < 3.5 * sigma + 0.01
 
 
+def test_the_search_for_pd_090_stays_near_the_answer(wall, monkeypatch):
+    # SciPy 1.8.1 (the phone's) takes sqrt(SNR) long over a non-central chi-square: a probe at 120 dB above the
+    # target cost 20 s a row there and ran the phone-versions CI job out of its 40 minutes
+    import fmcw_radar.processing.scenecfar as sc
+
+    _, scene = wall
+    asked = []
+    real = sc.cfar_pd_steady
+    monkeypatch.setattr(sc, "cfar_pd_steady", lambda cell, training, stats: (asked.append(float(np.max(cell))), real(cell, training, stats))[1])
+    rows = [scene.row(i) for i in range(3)]
+    assert len(asked) > 100 and 10.0 * math.log10(max(asked)) < max(r["snr_db"] for r in rows) + 8.0     # the row's own SNR, not a far end
+    assert rows[2]["snr_pd90_scene_db"] is None and rows[1]["snr_pd90_scene_db"] is not None
+
+
 def test_a_weak_point_under_a_strong_neighbours_skirt_is_never_over_its_threshold(base):
     # example 05's pair: a -20 dBsm point 12 cm (3 cells) from a car -- outside the car's main lobe, so the skirt
     # column says "not masked"; the car's sidelobes fill the point's training cells all the same

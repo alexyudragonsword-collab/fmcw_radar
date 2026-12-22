@@ -20,7 +20,9 @@
 - 库:`processing/scenecfar.py`(`SceneCfar.row` / `.pd` / `.monte_carlo`、`phase_sets`)、`cfarstats.cfar_pd_steady(cell, training, stats)`(`cfar_pd` 是它在"训练格里只有目标自漏"时的特例)、
   `engine.statistical.scene_cfar(cfg)`、`MovingTarget.tone()`。报告 Markdown 多"图的 CA-CFAR、整张表在图上"一张表。
 - **旧的数不动**:指纹 3324 个旧值逐个相同,新键 274 个;A 行三份报告旧键 665 / 669 / 778 个逐值相同,各新增 17 个。十个示例里只有示例 05 多了 15 行。报告在 65 个目标的表上 14.8 → 17.7 s。
-- 新增 `tests/test_scenecfar.py`(15 条);改坏检查 10 处各自变红。全套 540 通过、1 跳过。
+- **手机那套版本上不慢**(PR 的 CI 抓到的):SciPy 1.8.1 的非中心卡方耗时随 SNR 的平方根涨,第一版在目标之上 120 dB 处探一次"够不够得着",手机版本上每行 20 s(桌面 0.2 s),`test-android-versions` 超时。
+  改成看无噪声的上限,搜索从 20 dB 起往上找;三目标的报告 63 → 2.0 s,结果差 ≤ 2e-9 dB。
+- 新增 `tests/test_scenecfar.py`(16 条);改坏检查 11 处各自变红。全套 541 通过、1 跳过;手机版本(numpy 1.26.2 / scipy 1.8.1)本地 522 通过、20 跳过(没有浏览器的那些),21 分钟,与桌面版本同样长。
 
 ---
 
