@@ -57,12 +57,17 @@ class MovingTarget:
         self.w_d = window(cfg.processing.window_doppler, self.m)
         self.df = cfg.rx.adc_fs_hz / n                                # range bin [Hz]
         self.dfd = 1.0 / (self.m * self.n_tx * cfg.chirp.pri_s)       # Doppler bin [Hz]
-        tau = 2.0 * (self.range_m + self.velocity_mps * (self.k_pri[:, None] + self.t[None, :])) / C0
-        # the time engine's beat phase (engine/timedomain.py::beat_phase), delay moving within the chirp too
-        phase = 2.0 * math.pi * (self.f0 * tau + self.slope * tau * self.t[None, :] - 0.5 * self.slope * tau * tau)
-        self._sig = np.exp(1j * phase) * self.w_r[None, :]
+        self._sig = self.tone() * self.w_r[None, :]
         self._norm = float(self.w_r.sum() * self.w_d.sum())
         self._peak: dict | None = None
+
+    def tone(self) -> np.ndarray:
+        """The noiseless beat frame ``(chirps, samples)`` of unit amplitude, not windowed: the time engine's beat phase
+        (``engine/timedomain.py::beat_phase``) with the delay moving within the chirp too, the carrier phase the
+        target's range gives it included."""
+        tau = 2.0 * (self.range_m + self.velocity_mps * (self.k_pri[:, None] + self.t[None, :])) / C0
+        phase = 2.0 * math.pi * (self.f0 * tau + self.slope * tau * self.t[None, :] - 0.5 * self.slope * tau * tau)
+        return np.exp(1j * phase)
 
     # ------------------------------------------------------------ transforms
     def amplitude(self, beat_hz: np.ndarray, doppler_hz: np.ndarray) -> np.ndarray:

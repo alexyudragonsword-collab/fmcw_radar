@@ -326,7 +326,8 @@ def ideal_profile(cfg: RadarConfig, name: str | None = None) -> dict:
             "peak_sidelobe_db": rp["peak_sidelobe_db"]}
 
 
-def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: tuple[float, float] = (0.0, 0.0)) -> list[dict]:
+def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: tuple[float, float] = (0.0, 0.0),
+                detail: dict | None = None) -> list[dict]:
     """One row per point target: its own budget, where it reads on the map,
     what moving during the frame costs it, and the masking by the others --
     the strongest interferer's response at this target's place (its
@@ -374,7 +375,7 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
                      "velocity_map_mps": v_map, "doppler_folds": folds, "range_map_m": pk["range_map_m"],
                      "range_walk_m": cfg.range_walk_m(t.velocity_mps),
                      "range_walk_cells": cfg.range_walk_m(t.velocity_mps) / (C0 / (2.0 * cfg.band.sweep_hz)),
-                     "range_walk_loss_db": pk["walk_loss_db"],
+                     "range_walk_loss_db": pk["walk_loss_db"], "grid_loss_db": pk["grid_loss_db"],
                      "rcs_dbsm": b.rcs_dbsm, "rcs_source": b.inputs["rcs_dbsm"][1], "beat_hz": c.beat_hz(),
                      "doppler_hz": c.doppler_hz(), "ps_adc_dbm": b.ps_adc_dbm, "hpf_db": b.hpf_db,
                      "snr_cell_db": snr, "pd": float(pd_swerling0(snr, cfg.processing.cfar_pfa)),
@@ -387,6 +388,8 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
     # each target's response at every other one's place, and its beat sideband at its own round trip
     skirts = [mv.response_db(beat_map, dop_map) for mv in movers] if several else []
     sidebands = [beat_sideband(cfg, RangeCorrelation(rc.profile, cfg.tau_s(o["range_m"]))) for o in rows] if several else []
+    if detail is not None:                                      # what scene_cfar goes on with
+        detail.update({"sidebands": sidebands, "pn_dbm": np.full((len(rows), len(rows)), -np.inf)})
     for i, r in enumerate(rows):
         worst = None
         own = r["ps_adc_dbm"] - r["range_walk_loss_db"]         # this target's own peak, as it moves
@@ -398,6 +401,8 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
             # beat); its phase-noise skirt is noise at *this* target's beat, filtered where this target is
             via_window = o["ps_adc_dbm"] + float(skirts[j][i])
             via_pn = o["ps_adc_dbm"] + o["hpf_db"] + pn - r["hpf_db"]
+            if detail is not None:
+                detail["pn_dbm"][i, j] = via_pn
             lvl = max(via_window, via_pn) - own
             if worst is None or lvl > worst[1]:
                 worst = (j, lvl, "window" if via_window >= via_pn else "phase noise")
@@ -407,6 +412,47 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
         r["margin_db"] = None if worst is None else -worst[1]
         r["masked"] = bool(worst is not None and worst[1] > 0.0)
     return rows
+
+
+def scene_cfar(cfg: RadarConfig, rc: RangeCorrelation | None = None, rows: list[dict] | None = None,
+               detail: dict | None = None, stats: dict | None = None, squeeze: tuple[float, float] = (0.0, 0.0)):
+    """The table of targets under the map's CA-CFAR (``processing.scenecfar.SceneCfar``) and which row each of its
+    entries is: ``(scene, row_indices)``, or ``(None, [])`` on a MIMO map (several looks: not done).
+
+    Each target's tone is its ADC level less what the LO's residual noise takes out of the carrier at its own round
+    trip; the noise in its cell is the thermal floor there, its own LO noise in the neighbouring bins (what
+    ``snr_cell_local_db`` has for the primary target) and every other target's LO-noise skirt at its place.  Targets
+    beyond the IF band are not on the map: they are left out, as sources too."""
+    import dataclasses
+
+    from ..processing.scenecfar import SceneCfar
+
+    if cfg.mimo.n_virtual != 1:
+        return None, []
+    rc = RangeCorrelation.from_config(cfg) if rc is None else rc
+    if rows is None:
+        detail = {}
+        rows = target_rows(cfg, rc, cfg.mimo.n_tx, squeeze, detail)
+    stats = cfar_statistics(cfg) if stats is None else stats
+    keep = [i for i, r in enumerate(rows) if r["in_if_band"]]
+    if not keep:
+        return None, []
+    level, noise = [], []
+    for i in keep:
+        r, t = rows[i], cfg.targets[i]
+        c = dataclasses.replace(cfg, target=t, extra_targets=())
+        rc_i = RangeCorrelation(rc.profile, cfg.tau_s(t.range_m))
+        sb = detail["sidebands"][i] if detail and detail.get("sidebands") else beat_sideband(cfg, rc_i)
+        own_pn = pn_floor_local_cell(c, rc_i, sb=sb)             # rel. the peak its cell reads
+        parts = [r["ps_adc_dbm"] - r["snr_cell_db"]]
+        if own_pn > 0.0:
+            parts.append(r["ps_adc_dbm"] - r["grid_loss_db"] + 10.0 * math.log10(own_pn))
+        if detail and "pn_dbm" in detail:
+            parts += [float(detail["pn_dbm"][i, j]) for j in keep if j != i and np.isfinite(detail["pn_dbm"][i, j])]
+        level.append(r["ps_adc_dbm"] + sb.carrier_loss_db)
+        noise.append(10.0 * math.log10(sum(10.0 ** (x / 10.0) for x in parts)))
+    scene = SceneCfar(cfg, [(rows[i]["range_m"], rows[i]["velocity_mps"]) for i in keep], level, noise, stats)
+    return scene, keep
 
 
 def angle_metrics(cfg: RadarConfig, snr_cell_db: float, snr_chirp_db: float | None = None,
@@ -604,11 +650,18 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
                                        + res.extras["pn_carrier_loss_db"])
     res.extras["snr_cell_expected_db"] = (-10.0 * math.log10(thermal_cell * tilt + pn_cell)
                                           + res.extras["pn_carrier_loss_db"])
-    res.targets = target_rows(cfg, rc, cfg.mimo.n_tx, squeeze)
+    detail: dict = {}
+    res.targets = target_rows(cfg, rc, cfg.mimo.n_tx, squeeze, detail)
     res.angle = angle_metrics(cfg, budget.snr_cell_db, budget.snr_chirp_db, sc_r)
     res.leakage = leak
     res.extras["leakage_need"] = leakage_need(cfg) if leak is not None else None
     res.cfar = cfar_statistics(cfg)
+    # each target under that CFAR with the rest of the table on the map (None: several looks, or beyond the IF band)
+    scene, kept = scene_cfar(cfg, rc, res.targets, detail, res.cfar)
+    for r in res.targets:
+        r["cfar"] = None
+    for k, i in enumerate(kept):
+        res.targets[i]["cfar"] = scene.row(k)
     if cfg.mimo.n_tx > 1:
         res.extras["snr_cell_per_tx_db"] = budget.snr_cell_db - 10.0 * math.log10(cfg.mimo.n_tx)
     res.extras["max_range_m"] = cfg.max_range_m
