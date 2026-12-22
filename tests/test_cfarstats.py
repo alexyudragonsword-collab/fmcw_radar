@@ -234,6 +234,22 @@ def test_pd_is_the_cfars_own_test_with_the_field_as_its_mean(name, wd, pad_d, wr
         assert form.rank == field.size
 
 
+def test_a_target_every_node_sees_over_the_threshold_has_probability_exactly_one():
+    """The quadrature's weights sum to 1 only to the last place.  0.2.44 divided them by their sum and added up: a
+    quarter of the strong targets came out at 1 - 4e-16, which of them depending on the machine's rounding -- two
+    runs of one config at SNRs 0.08 dB apart (the two chirp engines) then disagreed on a headline number on one CI
+    runner and not on another.  The part over the threshold over the two parts' sum is 1 when the other part is 0."""
+    for n_looks, pad in ((1, 4), (4, 1)):
+        st = cfar_statistics_2d(window("hann", 32 // n_looks), 1, window("hann", 256), pad, 2, 8, 1e-4, n_looks=n_looks)
+        need = cfar_snr_for_pd(0.9, st)
+        assert np.all(cfar_pd(np.linspace(need + 14.0, need + 50.0, 4001), st) == 1.0)
+        form = cfar_form_2d(window("hann", 32 // n_looks), 1, window("hann", 256), pad, 2, 8, 1e-4, n_looks=n_looks)
+        strong = np.array([[1e4, 1.0, 1.0, 1.0], [3.3e5, 20.0, 5.0, 1.0], [1e9, 1e5, 1e4, 1e3]])
+        assert np.all(form.pd(strong) == 1.0)
+        weak = form.pd(np.array([[1e-3, 1e4, 1e3, 1e2]]))                       # a field on the training cells alone
+        assert weak[0] == 0.0
+
+
 def test_the_first_order_form_dropped_a_term_that_always_helps():
     """Until 0.2.44 the training mean was ``c_w S + c |n|^2 + (1 - c) G``: the target's leak and the noise added as
     powers.  The noise in a training cell that is correlated with the test cell's beats against the leak there, in
