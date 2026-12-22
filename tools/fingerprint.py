@@ -89,6 +89,9 @@ def stat_values(s) -> dict:
         for k in ("snr_cell_db", "interference_dbc", "margin_db", "range_walk_loss_db", "range_map_m"):
             if t.get(k) is not None:
                 out[f"target.{i}.{k}"] = _scalar(t[k])
+        for k, v in (t.get("cfar") or {}).items():           # the target under the map's CA-CFAR, the table on it (0.2.42)
+            if isinstance(v, float):
+                out[f"target.{i}.cfar.{k}"] = _scalar(v)
     for k, v in s.angle.items():
         if isinstance(v, (int, float)) and not isinstance(v, bool):
             out["angle." + k] = _scalar(v)

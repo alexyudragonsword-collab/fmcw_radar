@@ -27,7 +27,7 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
 - `run_statistical(cfg, chirp=None)` → `StatResult`:`budget`(雷达方程逐行)、`snr_cell_db`、`pd`、`range_res_*`、`pn_floor{offset: (per bin, per cell)}`、
   `nonlinearity`、`chirp`、`extras["snr_cell_expected_db"]`(扣格点失配、带内相噪、拍频音相干损失后时域引擎该读到的数);
   里程碑 2:`targets`(每目标一行:电平、格点 SNR、最强他者的裙边、`masked`;0.2.40 起还有 `velocity_map_mps` / `doppler_folds`(超出 ±v_max 的速度在图上读到哪、折了几次;`doppler_hz` 是不折叠的 2v/λ)
-  与 `range_walk_m` / `range_walk_cells`(一帧里走过的距离);0.2.41 起还有 `range_map_m`(峰在图上读到的距离)、`range_walk_loss_db`、`snr_cell_moving_db`、`pd_moving`——`snr_cell_db` / `pd` 仍是静止目标的,带走动的是后两个,遮挡判断按走动后的响应)、`angle`(孔径、波束宽、CRLB、TDM 偏差、互耦偏差、斜视;0.2.2 起还有本估计器的期望散布 `sigma_expected_deg` 与四个因子 `factor_*`)、`leakage`(`LeakageBudget`)、
+  与 `range_walk_m` / `range_walk_cells`(一帧里走过的距离);0.2.41 起还有 `range_map_m`(峰在图上读到的距离)、`range_walk_loss_db`、`snr_cell_moving_db`、`pd_moving`——`snr_cell_db` / `pd` 仍是静止目标的,带走动的是后两个,遮挡判断按走动后的响应;0.2.42 起每行有 `cfar`——整张表都在图上时这个目标在 CA-CFAR 下的数:`pd_scene` / `snr_pd90_scene_db` / `scene_loss_db`(别的目标的载波相位任取、平均掉)、同名带 `_geometric` 的(相位按表里的距离)、`pd_scene_limit`(没有噪声时的上限)、`threshold_rise_db`;到不了 Pd 0.9 的是 null;MIMO 图上整个 `cfar` 是 null。`masked` 是"附近有更强的点"的提示,检测结论看 `cfar`)、`angle`(孔径、波束宽、CRLB、TDM 偏差、互耦偏差、斜视;0.2.2 起还有本估计器的期望散布 `sigma_expected_deg` 与四个因子 `factor_*`)、`leakage`(`LeakageBudget`)、
   `cfar`(0.2.3:训练集有效格数、与被测格的相关、每格精确 Pfa、带内格数 / 独立观测数 / 每帧期望虚警格;0.2.4:`n_looks`、`pd_target`、`snr_pd90_db`、
   `cfar_loss_db`、`ghosts`(每个鬼目标的 SNR 与 Pd;0.2.31 起每行有滤波前的 `level_dbc`、图上的 `level_map_dbc`、所在处噪底 `floor_dbc`,SNR = 图上电平 − 所在处噪底)、`ghost_detections_per_frame`)。
   0.2.31:`extras["snr_cell_local_db"]` 读目标邻域自己的相噪底(`extras["pn_cell_local_dbc"]`),全图平均的在 `pn_cell_mean_dbc`;`hpf_map_shift_db(cfg, range_m)` 给 IF 高通让某距离处的线相对目标峰多出来的 dB。
@@ -39,7 +39,8 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
 - `VirtualArray(cfg)`:`x_v`、`filled`、`snapshot(theta, doppler)`、`estimate(snapshot, doppler)`、`beamwidth_deg`、`crlb_sigma_deg`、`angle_error_budget(snr_chirp_db, theta, doppler)`、`coupling_bias_deg`、
   `tdm_bias_deg`、`sweep_squint`。`leakage_budget(cfg)` 与 `leakage_tones(cfg)`;0.2.34:`leakage_snr_loss_db(cfg)`(泄漏让格点 SNR 掉多少)、`isolation_for_snr_loss(cfg, loss_db=1.0)`(掉这么多所需的隔离)、
   `leakage_need(cfg)`(报告 `leakage` 里的那组:电平、压缩点与余量、SNR 损失、所需隔离与余量,以及不开高通时的同一组;路径时延带 `assumed` 标签);`cfar_pd_monte_carlo(snr_db, pfa, n_train, trials, swerling=0|1)`、
-  `cfar_pd_swerling1`、`cfar_statistics(cfg)` / `cfar_statistics_2d(..., n_looks)` / `cfar_pd(snr_db, stats)` / `cfar_snr_for_pd`(`processing.cfarstats`)、
+  `cfar_pd_swerling1`、`cfar_statistics(cfg)` / `cfar_statistics_2d(..., n_looks)` / `cfar_pd(snr_db, stats)` / `cfar_pd_steady(cell, training, stats)` / `cfar_snr_for_pd`(`processing.cfarstats`)、
+  `scene_cfar(cfg)` → `(SceneCfar, 行号)`(`engine.statistical`;`SceneCfar.row(i)`、`.pd(i, snr_db, "any" | "geometric" | "alone")`、`.monte_carlo(i, trials, seed, snr_db, phases="random" | "geometric", alone)` 返回检出次数与帧数)、
   `threshold_factor(n, pfa, n_looks)` / `ca_cfar_2d(..., n_looks)` / `cfar_window(shape, guard, train)`、`hpf_attenuation_db` / `apply_hpf`;`range_window(name, n, n_blank)` 是 blanking 后的距离窗(所有距离 FFT 与窗统计都走它)。
 - `compliance_check(cfg)`(`fmcw_radar.link`)→ `ComplianceResult`:发射端对 47 CFR §15.255(c)(2)。`applies` / `why`、`tiers`(每档:`in_band`、`scenario`、`off_time`、
   `eirp_margin_db`、`min_frame_period_s` / `max_frame_rate_hz`、`usable`、`compliant`)、`governing`(能用的档里上限最高的)、`eirp_cap_dbm`、`verdict`、`readings`(条文没说的、本库怎么读的)。

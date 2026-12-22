@@ -15,6 +15,7 @@ from _common import CONFIG, OUT, SMOKE, plt_or_none, rel
 
 from fmcw_radar.config import load_config
 from fmcw_radar.engine import run_radar
+from fmcw_radar.engine.statistical import scene_cfar
 
 extra = [{"kind": "car", "range_m": 5.3, "velocity_mps": 2.0},
          {"kind": "human", "range_m": 9.9, "velocity_mps": -1.0},
@@ -42,6 +43,41 @@ for i, (t, f) in enumerate(zip(st.targets, tm.extras["targets_found"])):
         print(f"  {i} {t['kind']:6s}: found at {f[0]:.3f} m, {f[1]:+.2f} m/s, {f[2]:+.1f} dB rel. the strongest "
               f"(statistical {expect:+.1f} dB; difference {f[2] - expect:+.1f} dB)")
 print(f"  CA-CFAR cells over threshold: {len(tm.cfar_detections)}")
+
+# the map's CA-CFAR with the whole table on it: the other targets in each one's cell and training cells
+scene, kept = scene_cfar(cfg)
+trials = 20 if SMOKE else 300
+
+
+def need(x):
+    return " never" if x is None else f"{x:6.2f}"
+
+
+print("\nCA-CFAR on the table: each target in its own strongest cell (SNR: what that cell reads with nothing else on the map;"
+      "\n'any phase': the others' carrier phases averaged over; 'as given': the phases the table's ranges give; 'Pd 0.9 needs':"
+      "\nthat SNR with every echo scaled together, 'never' when no SNR gets there; the time engine's frame holds the phases as given)")
+print("  # | SNR [dB] | Pd alone | Pd any phase | Pd as given | Pd 0.9 needs: alone | any phase | as given [dB] | threshold rise [dB] | "
+      "over threshold in the time engine's frame")
+hit = {(round(v, 9), round(r, 9)) for v, r in tm.cfar_detections}
+for i, t in enumerate(st.targets):
+    c = t["cfar"]
+    cell = scene.cells[kept.index(i)]
+    in_time = (round(float(tm.velocity_axis_mps[cell[0]]), 9), round(float(tm.range_axis_m[cell[1]]), 9)) in hit
+    print(f"  {i} | {c['snr_db']:8.2f} | {c['pd_alone']:8.4f} | {c['pd_scene']:12.4f} | {c['pd_scene_geometric']:11.4f} | "
+          f"{need(c['snr_pd90_alone_db']):>19s} | {need(c['snr_pd90_scene_db']):>9s} | {need(c['snr_pd90_scene_geometric_db']):>13s} | "
+          f"{c['threshold_rise_db']:19.2f} | {'yes' if in_time else 'no'}")
+# the second road: frames of the table plus noise through the same processing and ca_cfar_2d, detections counted
+k = kept.index(3)
+c = st.targets[3]["cfar"]
+print(f"  the second road for #3 (the weak point 12 cm from the car; its skirt column above says 'not masked'): {trials} frames of the map with")
+print("  noise through the same processing and ca_cfar_2d, counted at its cell --")
+for label, kw, closed in (("alone on the map", {"alone": True}, c["pd_alone"]), ("the table, any phase", {}, c["pd_scene"]),
+                          ("the table, phases as given", {"phases": "geometric"}, c["pd_scene_geometric"])):
+    mc = scene.monte_carlo(k, trials, seed=5, **kw)
+    print(f"    {label}: {mc['detections']} of {mc['trials']} frames over threshold (closed form: Pd {closed:.4f})")
+mc = scene.monte_carlo(k, trials, seed=6, snr_db=13.0, alone=True)
+print(f"    alone at 13 dB: {mc['detections']} of {mc['trials']} (the car is what hides it: the threshold in its cell is "
+      f"{c['threshold_rise_db']:.1f} dB up, and no SNR gets it over)")
 
 plt = plt_or_none()
 if plt is not None:

@@ -301,6 +301,31 @@ def to_markdown(rep: dict) -> str:
                          f"{t['snr_cell_db']:.1f} | {t['pd_moving']:.4f} | "
                          + (f"{t['interference_dbc']:.1f} | {t['interference_kind']} (#{t['interferer']}) | {'yes' if t['masked'] else 'no'} |"
                             if t["interferer"] is not None else "- | - | no |"))
+        lines += ["", "The skirt is the other target's response as it moves during the frame, the highest within half a cell "
+                  "either way of where this target reads (sampled every 1/16 cell from the offset itself): an envelope -- "
+                  "\"a stronger point within a cell or so\" -- not the value at the exact offset, and not a detection verdict.  "
+                  "The table below is."]
+        if any(t.get("cfar") for t in T2):
+            def num(x, fmt):
+                return "never" if x is None else format(x, fmt)
+            lines += ["", "### The map's CA-CFAR with the whole table on it", "",
+                      "Each target in its own strongest cell, the other targets' responses in that cell and in its training "
+                      "cells.  A target's carrier phase turns once per half wavelength of range, so every figure is given "
+                      "for *any phase* (the others' phases averaged over) and *as given* (the phases the table's ranges give).  "
+                      "\"Pd 0.9 needs\" is the SNR this target's cell would read alone at which it reaches Pd 0.9, every echo "
+                      "on the map scaled together; \"never\": no SNR gets there (the ceiling is the Pd without any noise).", "",
+                      "| # | SNR in its cell [dB] | Pd alone | Pd, any phase | Pd, as given | Pd 0.9 needs: alone [dB] | any phase [dB] | as given [dB] | "
+                      "ceiling, any phase | training cells: others' power [dBc] | threshold rise [dB] |",
+                      "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+            for i, t in enumerate(T2):
+                c = t.get("cfar")
+                if not c:
+                    lines.append(f"| {i} | - | - | - | - | - | - | - | - | - | - |")
+                    continue
+                lines.append(f"| {i} | {c['snr_db']:.1f} | {c['pd_alone']:.4f} | {c['pd_scene']:.4f} | {c['pd_scene_geometric']:.4f} | "
+                             f"{num(c['snr_pd90_alone_db'], '.2f')} | {num(c['snr_pd90_scene_db'], '.2f')} | "
+                             f"{num(c['snr_pd90_scene_geometric_db'], '.2f')} | {c['pd_scene_limit']:.3f} | "
+                             f"{'-' if c['training_others_dbc'] is None else format(c['training_others_dbc'], '.1f')} | {c['threshold_rise_db']:.2f} |")
     A = rep.get("angle") or {}
     if A:
         lines += ["", "## Angle (TDM-MIMO virtual array)", "",
