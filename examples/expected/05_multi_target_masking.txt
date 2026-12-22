@@ -16,10 +16,10 @@ CA-CFAR on the table: each target in its own strongest cell (SNR: what that cell
 'any phase': the others' carrier phases averaged over; 'as given': the phases the table's ranges give; 'Pd 0.9 needs':
 that SNR with every echo scaled together, 'never' when no SNR gets there; the time engine's frame holds the phases as given)
   # | SNR [dB] | Pd alone | Pd any phase | Pd as given | Pd 0.9 needs: alone | any phase | as given [dB] | threshold rise [dB] | over threshold in the time engine's frame
-  0 |    32.55 |   1.0000 |       1.0000 |      1.0000 |               12.35 |     12.35 |         12.37 |                0.00 | yes
-  1 |    51.51 |   1.0000 |       1.0000 |      1.0000 |               12.36 |     12.36 |         12.35 |                0.00 | yes
-  2 |    20.38 |   1.0000 |       1.0000 |      1.0000 |               12.29 |     12.29 |         12.29 |                0.00 | yes
-  3 |    21.16 |   1.0000 |       0.0000 |      0.0000 |               12.34 |     never |         never |               25.60 | no
+  0 |    32.55 |   1.0000 |       1.0000 |      1.0000 |               12.13 |     12.13 |         12.15 |                0.00 | yes
+  1 |    51.51 |   1.0000 |       1.0000 |      1.0000 |               12.13 |     12.13 |         12.13 |                0.00 | yes
+  2 |    20.38 |   1.0000 |       1.0000 |      1.0000 |               12.08 |     12.08 |         12.08 |                0.00 | yes
+  3 |    21.16 |   1.0000 |       0.0000 |      0.0000 |               12.12 |     never |         never |               25.60 | no
   the second road for #3 (the weak point 12 cm from the car; its skirt column above says 'not masked'): 300 frames of the map with
   noise through the same processing and ca_cfar_2d, counted at its cell --
     alone on the map: 300 of 300 frames over threshold (closed form: Pd 1.0000)
