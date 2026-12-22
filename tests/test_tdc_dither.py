@@ -50,29 +50,31 @@ def test_dither_is_off_by_default_and_reaches_the_loop_when_set():
 
 def test_one_lsb_of_dither_takes_the_ghost_targets_out_of_the_default_frame():
     """The radar at full power into 10 dBi a channel (conftest.SUBARRAY;
-    12.2 ps TDC, 1 ps of jitter, 64 chirps, a human at 5 m): 2.75 ghost
+    12.2 ps TDC, 1 ps of jitter, 64 chirps, a human at 5 m): 2.78 ghost
     detections a frame, the strongest at -37.3 dBc; backed off 8 dB to the
-    limit, 0.18 (the spurs keep their level under the target, the target is
+    limit, 0.16 (the spurs keep their level under the target, the target is
     8 dB closer to the noise).  The default since 0.2.37, one element's
-    3.5 dBi a channel under the same EIRP: 0.007 (another 6.5 dB, the receive
-    antenna's), and 0.014 at its full power -- the frame the dither was
+    3.5 dBi a channel under the same EIRP: 0.006 (another 6.5 dB, the receive
+    antenna's), and 0.011 at its full power -- the frame the dither was
     brought in for is the sub-array's.  With 1 LSB of subtractive dither
     0.002 at the sub-array's full power, the
     strongest -50.9 dBc; with 3 LSB none over the search limit.  The
     undithered pattern the report quotes is still the loop's with the dither
     off (-34.1 dBc at -10.3 m), and the phase-noise level does not move:
-    L(1 MHz) -75.89 dBc/Hz either way."""
+    L(1 MHz) -75.89 dBc/Hz either way.  (Until 0.2.43, with the first-order
+    Pd: 2.75 / 0.18 / 0.007 / 0.014 -- low where Pd is near 1, a fifth high
+    where it is small.)"""
     full = {**SUBARRAY, "frontend.tx_backoff_db": 0.0}
     off = run_statistical(apply_overrides(RadarConfig(), full))
-    assert off.cfar["ghost_detections_per_frame"] == pytest.approx(2.75, abs=0.02)
+    assert off.cfar["ghost_detections_per_frame"] == pytest.approx(2.78, abs=0.02)
     assert "tdc_dither_lsb" not in off.nonlinearity
     backed = run_statistical(apply_overrides(RadarConfig(), SUBARRAY))
-    assert backed.cfar["ghost_detections_per_frame"] == pytest.approx(0.184, abs=0.01)
+    assert backed.cfar["ghost_detections_per_frame"] == pytest.approx(0.159, abs=0.01)
     assert backed.nonlinearity["ghosts"] == off.nonlinearity["ghosts"]                       # the same spurs, 8 dB less target
     now, now_full = run_statistical(RadarConfig()), run_statistical(apply_overrides(RadarConfig(), {"frontend.tx_backoff_db": 0.0}))
     assert now.nonlinearity["ghosts"] == off.nonlinearity["ghosts"]                          # and 6.5 dB less again
-    assert now.cfar["ghost_detections_per_frame"] == pytest.approx(0.0072, abs=0.001)
-    assert now_full.cfar["ghost_detections_per_frame"] == pytest.approx(0.014, abs=0.002)
+    assert now.cfar["ghost_detections_per_frame"] == pytest.approx(0.0059, abs=0.0005)
+    assert now_full.cfar["ghost_detections_per_frame"] == pytest.approx(0.0114, abs=0.001)
     one = run_statistical(apply_overrides(RadarConfig(), {"lo.tdc_dither_lsb": 1.0, **full}))
     assert one.cfar["ghost_detections_per_frame"] < 0.02
     assert all(level < -48.0 for _, level in one.nonlinearity["ghosts"])
@@ -174,17 +176,17 @@ def test_parked_lo_wants_three_lsb():
 def test_dither_works_under_a_noise_file_too():
     """ROADMAP P1 #1(b): with another LO's noise file the chirp generator
     runs with its own noise off, and nothing dithered its TDC -- the ghosts
-    were the undithered pattern (-34.1 dBc; into 10 dBi a channel 2.96
-    detections a frame under the x10 file at full power and 0.52 backed off
-    8 dB; 0.018 as the config is since 0.2.37, one element a channel).  The
+    were the undithered pattern (-34.1 dBc; into 10 dBi a channel 2.97
+    detections a frame under the x10 file at full power and 0.48 backed off
+    8 dB; 0.015 as the config is since 0.2.37, one element a channel).  The
     subtractive dither is on with the noise off: the
     frame's coherent spurs are then read off the dithered ramps, 0.002 a
     frame, and the profile gains the dither's term beside the generator's
     quantisation."""
     x10 = load_config(REPO / "configs" / "radar_60g_x10lo.yaml")
     bare = run_statistical(x10)
-    assert "ghost_chirps" not in bare.nonlinearity and bare.cfar["ghost_detections_per_frame"] == pytest.approx(0.018, abs=0.003)
-    assert run_statistical(apply_overrides(x10, SUBARRAY)).cfar["ghost_detections_per_frame"] == pytest.approx(0.52, abs=0.03)
+    assert "ghost_chirps" not in bare.nonlinearity and bare.cfar["ghost_detections_per_frame"] == pytest.approx(0.0146, abs=0.0015)
+    assert run_statistical(apply_overrides(x10, SUBARRAY)).cfar["ghost_detections_per_frame"] == pytest.approx(0.484, abs=0.02)
     c = apply_overrides(x10, {**SUBARRAY, "lo.tdc_dither_lsb": 1.0})
     st = run_statistical(c)
     assert st.nonlinearity["ghost_chirps"] == 63 and st.nonlinearity["ghost_noise_on"] is False
