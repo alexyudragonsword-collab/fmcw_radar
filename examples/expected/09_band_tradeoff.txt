@@ -2,11 +2,11 @@
 
 band by band (EIRP held to the governing tier's limit; SNR: one range-Doppler cell, the link budget's):
   sweep                        | governing tier                                             | limit [dBm] | full power is  | B [GHz] | resolution [cm] | SNR at the limit [dB] | detection range [m] | IF-band range [m] | off-time needed         | max frame rate [1/s]
-  58-62 GHz (the default)      | 57.0-64.0 GHz, with off-time                               |          14 | 1.5 dB over    |    4.00 |            5.39 |                 36.84 |                20.1 |             14.99 | >= 25.5 ms in any 33 ms | 31.3
-  57-59.4 GHz, indoor          | 57.0-59.4 GHz, indoor                                      |          20 | 4.5 dB under   |    2.40 |            8.98 |                 38.60 |                22.2 |             24.98 | none                    | no limit
-  57-61.56 GHz                 | 57.0-61.56 GHz, with off-time                              |          20 | 4.5 dB under   |    4.56 |            4.73 |                 38.44 |                22.0 |             13.15 | >= 16.5 ms in any 33 ms | 68.3
-  57-64 GHz, the whole band    | 57.0-64.0 GHz, with off-time                               |          14 | 1.5 dB over    |    7.00 |            3.08 |                 36.77 |                20.0 |              8.57 | >= 25.5 ms in any 33 ms | 31.3
-  57-64 GHz, outdoors, fixed   | 57.0-64.0 GHz, outdoors fixed or vehicular, with off-time  |          20 | 4.5 dB under   |    7.00 |            3.08 |                 38.27 |                21.7 |              8.57 | >= 16.5 ms in any 33 ms | 68.3
+  58-62 GHz (the default)      | 57.0-64.0 GHz, with off-time                               |          14 | 1.5 dB over    |    4.00 |            5.39 |                 36.84 |                20.3 |             14.99 | >= 25.5 ms in any 33 ms | 31.3
+  57-59.4 GHz, indoor          | 57.0-59.4 GHz, indoor                                      |          20 | 4.5 dB under   |    2.40 |            8.98 |                 38.60 |                22.4 |             24.98 | none                    | no limit
+  57-61.56 GHz                 | 57.0-61.56 GHz, with off-time                              |          20 | 4.5 dB under   |    4.56 |            4.73 |                 38.44 |                22.2 |             13.15 | >= 16.5 ms in any 33 ms | 68.3
+  57-64 GHz, the whole band    | 57.0-64.0 GHz, with off-time                               |          14 | 1.5 dB over    |    7.00 |            3.08 |                 36.77 |                20.2 |              8.57 | >= 25.5 ms in any 33 ms | 31.3
+  57-64 GHz, outdoors, fixed   | 57.0-64.0 GHz, outdoors fixed or vehicular, with off-time  |          20 | 4.5 dB under   |    7.00 |            3.08 |                 38.27 |                22.0 |              8.57 | >= 16.5 ms in any 33 ms | 68.3
   (detection range: where the SNR at the limit meets what the map's CA-CFAR needs for Pd 0.9; the IF band cuts the radar off before that, and the oxygen figure is the band's one value, not the sweep centre's)
 
 why 58-62 GHz gets 14 dBm: the tiers and whether the sweep lies inside their band

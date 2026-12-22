@@ -7,9 +7,12 @@ gives it -- so the training mean is higher and the cell itself is the sum
 of the target and whatever the others lay on it.  Both are sums of the
 noiseless maps (``moving.MovingTarget``: each target as it moves during the
 frame, through the config's own windows and padding), so for one set of
-carrier phases the detection probability is ``cfarstats.cfar_pd_steady`` of
-two numbers: the summed field's power in the cell and its mean over the
-training cells.
+carrier phases the detection probability is ``cfarstats.CfarForm.pd`` of
+the summed complex field on those cells -- the CFAR's own test with that
+field as the mean, the noise correlated from cell to cell as the windows
+and the padding make it.  (Until 0.2.44 it was a function of two powers of
+the field, the cell's and the training mean's: 0.02 low for a target
+alone, see ``cfarstats``.)
 
 **Carrier phases.**  A target's phase is ``4 pi R / lambda``: half a
 wavelength of range (2.5 mm at 60 GHz) turns it once, far inside what a
@@ -50,7 +53,7 @@ from scipy.optimize import brentq
 
 from ..config.schema import RadarConfig
 from .cfar import ca_cfar_2d, cfar_window, threshold_factor
-from .cfarstats import cfar_pd_steady, training_mask
+from .cfarstats import cfar_form, training_mask
 from .moving import MovingTarget
 from .rd import range_doppler_map
 from .windows import range_window, window
@@ -60,6 +63,7 @@ PHASE_DRAWS_MAX = 4096                  # ... and stop at
 PHASE_BLOCKS = 16                       # consecutive blocks of the sequence whose spread is the sampling error
 PHASE_SE_TARGET = 0.005                 # the sequence is carried on while a quoted probability's error is above this
 PD_CEILING_MARGIN = 0.05                # a ceiling this close above PD_REFERENCE: the "needs" figure is ill-conditioned
+FIELD_OUTSIDE_MAX = 1e-4                # a field this far outside what the map's noise spans is not this map's
 PD_REFERENCE = 0.9                      # the detection probability the "needs" figures are quoted at
 
 
@@ -112,6 +116,7 @@ class SceneCfar:
         (h0, _), (h1, _) = cfar_window(shape, p.cfar_guard, p.cfar_train)
         self.mask = training_mask(p.cfar_guard, p.cfar_train, shape)
         self.alpha = threshold_factor(int(self.mask.sum()), p.cfar_pfa)
+        self.form = cfar_form(cfg)
         # pass 1: where each target's strongest cell is -- the cell its detection is read at
         self.cells = []
         for mv in self._movers:
@@ -128,6 +133,13 @@ class SceneCfar:
                 patch = m[np.ix_(d_idx[i], r_idx[i])]
                 self._unit[i, j, 0] = patch[h0, h1]
                 self._unit[i, j, 1:] = patch[tr]
+        # the fields have to be ones this map's noise could make: the detection probability is taken in the
+        # directions the noise has on these cells, and what lies outside them would be dropped without a word
+        for i in range(self.n_targets):
+            out = self.form.outside(self._unit[i, i])
+            if out > FIELD_OUTSIDE_MAX:
+                raise ValueError(f"target {i}'s response on its CFAR cells lies {out:.1e} outside the map's own noise space "
+                                 f"(limit {FIELD_OUTSIDE_MAX:g}): the map and the CFAR's statistics are not of one processing")
 
     # ------------------------------------------------------------ the field around one target
     def _field(self, i: int) -> tuple[np.ndarray, float]:
@@ -136,51 +148,56 @@ class SceneCfar:
         amp = 10.0 ** ((self.level_db - self.level_db[i]) / 20.0)
         return self._unit[i] * amp[:, None], float(10.0 ** ((self.level_db[i] - self.noise_db[i]) / 10.0))
 
-    def _powers(self, i: int, phases: np.ndarray, only: int | None = None) -> tuple[np.ndarray, np.ndarray]:
-        """Cell and training-mean power of the summed field at each phase set (rows of ``phases``), in units of
-        target ``i``'s standing power.  ``only``: that one source alone."""
+    def _powers(self, i: int, phases: np.ndarray, only: int | None = None) -> np.ndarray:
+        """The summed field at each phase set (rows of ``phases``), in units of target ``i``'s standing power: one
+        row a set, columns the cell's power, the training cells' mean power, and the four numbers the detection
+        probability needs (``CfarForm.coords``).  ``only``: that one source alone."""
         f, _ = self._field(i)
         if only is not None:
             f = f[only:only + 1]
             phases = phases[:, only:only + 1]
         tot = np.exp(1j * phases) @ f
-        return np.abs(tot[:, 0]) ** 2, np.mean(np.abs(tot[:, 1:]) ** 2, axis=1)
+        return np.concatenate([np.abs(tot[:, :1]) ** 2, np.mean(np.abs(tot[:, 1:]) ** 2, axis=1, keepdims=True),
+                               self.form.coords(tot)], axis=1)
 
-    def _pd_each(self, s: float, cell: np.ndarray, train: np.ndarray, shift_db: float = 0.0) -> np.ndarray:
-        k = s * 10.0 ** (shift_db / 10.0)
-        return cfar_pd_steady(k * cell, k * train, self.stats)
+    def _over(self, q: np.ndarray) -> np.ndarray:
+        """With no noise at all the cell beats its threshold or it does not."""
+        return q[:, 0] > self.alpha * q[:, 1]
 
-    def _pd(self, s: float, cell: np.ndarray, train: np.ndarray, shift_db: float = 0.0) -> float:
-        return min(1.0, float(np.mean(self._pd_each(s, cell, train, shift_db))))      # the quadrature's weights sum to 1 + 2e-16
+    def _pd_each(self, s: float, q: np.ndarray, shift_db: float = 0.0) -> np.ndarray:
+        return self.form.pd(s * 10.0 ** (shift_db / 10.0) * q[:, 2:])
+
+    def _pd(self, s: float, q: np.ndarray, shift_db: float = 0.0) -> float:
+        return min(1.0, float(np.mean(self._pd_each(s, q, shift_db))))
 
     def _any(self, i: int) -> dict:
-        """Target ``i`` among the others at any carrier phase: the phase sets it took, the two powers at each, what
+        """Target ``i`` among the others at any carrier phase: the phase sets it took, the field's numbers at each, what
         Pd 0.9 needs, and the sampling errors of the three probabilities the row quotes (the ceiling, the Pd as
         things are, the Pd where "needs" was found).  Kept, so ``row`` and ``pd`` read the same sets."""
         if i in self._any_phase:
             return self._any_phase[i]
         _, s = self._field(i)
-        c_own, _ = self._powers(i, np.zeros((1, self.n_targets)), only=i)
-        snr = 10.0 * math.log10(s * float(c_own[0]))
-        need_alone = self._needs(snr, s, *self._powers(i, np.zeros((1, self.n_targets)), only=i))
+        q_own = self._powers(i, np.zeros((1, self.n_targets)), only=i)
+        snr = 10.0 * math.log10(s * float(q_own[0, 0]))
+        need_alone = self._needs(snr, s, q_own)
         # a target alone has no phase to average over: one set, so "among the others" is the same arithmetic as
         # "alone" and equals it to the bit (a mean of 256 equal numbers is not that on every machine: 3.6e-15 dB
         # apart on the CI runners, fmcw_radar PR #62)
         draws = PHASE_DRAWS if self.n_targets > 1 else 1
         while True:
-            cell, train = self._powers(i, phase_sets(self.n_targets, i, draws))
+            q = self._powers(i, phase_sets(self.n_targets, i, draws))
             more = self.n_targets > 1 and draws < PHASE_DRAWS_MAX
-            over = cell > self.alpha * train
-            se = {"limit": block_se(over), "pd": block_se(self._pd_each(s, cell, train)), "need": 0.0}
+            over = self._over(q)
+            se = {"limit": block_se(over), "pd": block_se(self._pd_each(s, q)), "need": 0.0}
             # before the search for "needs" is paid for at this length: is the curve settled half way up -- at the
             # SNR that gives the target Pd 0.9 alone?
             if more and (max(se.values()) > PHASE_SE_TARGET or (need_alone is not None and float(np.mean(over)) >= PD_REFERENCE
-                                                                and block_se(self._pd_each(s, cell, train, need_alone)) > PHASE_SE_TARGET)):
+                                                                and block_se(self._pd_each(s, q, need_alone)) > PHASE_SE_TARGET)):
                 draws *= 4
                 continue
-            need = self._needs(snr, s, cell, train)
+            need = self._needs(snr, s, q)
             if need is not None:
-                se["need"] = block_se(self._pd_each(s, cell, train, need))
+                se["need"] = block_se(self._pd_each(s, q, need))
             if more and se["need"] > PHASE_SE_TARGET:
                 draws *= 4
                 continue
@@ -188,14 +205,14 @@ class SceneCfar:
         need_se_db = None
         if need is not None and self.n_targets > 1:
             # the error in dB: the probability's over the curve's slope there (a flat curve under its ceiling: many dB)
-            slope = (self._pd(s, cell, train, need + 0.05) - self._pd(s, cell, train, need - 0.05)) / 0.1
+            slope = (self._pd(s, q, need + 0.05) - self._pd(s, q, need - 0.05)) / 0.1
             need_se_db = se["need"] / slope if slope > 1e-9 else None
-        out = {"draws": draws, "cell": cell, "train": train, "need": need, "need_alone": need_alone, "se": se,
+        out = {"draws": draws, "q": q, "need": need, "need_alone": need_alone, "se": se,
                "need_se_db": need_se_db}
         self._any_phase[i] = out
         return out
 
-    def _needs(self, snr_db: float, s: float, cell: np.ndarray, train: np.ndarray) -> float | None:
+    def _needs(self, snr_db: float, s: float, q: np.ndarray) -> float | None:
         """How many dB every echo on the map has to change by (the noise staying) for ``PD_REFERENCE``; ``None`` when
         no level gets there.  ``snr_db``: what the target's cell reads alone as things are -- the search is laid out
         in that SNR.
@@ -204,19 +221,19 @@ class SceneCfar:
         or it does not), and the search climbs from 20 dB in 10 dB steps instead of starting from a far end: the
         non-central chi-square of the SciPy the phone runs (1.8.1) takes a time that grows as the square root of the
         SNR -- 10 s for one call at 90 dB -- so a probe at 120 dB that only confirms "yes" cost 20 s a row there."""
-        if float(np.mean(cell > self.alpha * train)) < PD_REFERENCE:
+        if float(np.mean(self._over(q))) < PD_REFERENCE:
             return None
         lo = -20.0 - snr_db
-        if self._pd(s, cell, train, lo) >= PD_REFERENCE:      # a threshold factor so low that noise alone gets there
+        if self._pd(s, q, lo) >= PD_REFERENCE:      # a threshold factor so low that noise alone gets there
             return lo
         for top in range(20, 121, 10):
             hi = top - snr_db
-            if self._pd(s, cell, train, hi) >= PD_REFERENCE:
+            if self._pd(s, q, hi) >= PD_REFERENCE:
                 break
             lo = hi
         else:
             return None
-        return float(brentq(lambda x: self._pd(s, cell, train, x) - PD_REFERENCE, lo, hi, xtol=1e-9))
+        return float(brentq(lambda x: self._pd(s, q, x) - PD_REFERENCE, lo, hi, xtol=1e-9))
 
     def pd(self, i: int, snr_db: float | None = None, phases: str = "any") -> float:
         """Target ``i``'s detection probability at the SNR its cell would read alone (default the row's own; every
@@ -226,29 +243,26 @@ class SceneCfar:
             raise ValueError(f"phases must be 'any', 'geometric' or 'alone', got {phases!r}")
         _, s = self._field(i)
         zero = np.zeros((1, self.n_targets))
-        c_own, _ = self._powers(i, zero, only=i)
+        q_own = self._powers(i, zero, only=i)
         if snr_db is not None:
-            s = 10.0 ** (snr_db / 10.0) / float(c_own[0])
+            s = 10.0 ** (snr_db / 10.0) / float(q_own[0, 0])
         if phases == "any":
-            a = self._any(i)
-            cell, train = a["cell"], a["train"]
-        else:
-            cell, train = self._powers(i, zero, only=i) if phases == "alone" else self._powers(i, zero)
-        return self._pd(s, cell, train)
+            return self._pd(s, self._any(i)["q"])
+        return self._pd(s, q_own if phases == "alone" else self._powers(i, zero))
 
     def row(self, i: int) -> dict:
         """Target ``i`` under the map's CA-CFAR: alone, among the others at any carrier phase, and at the phases the
         table gives.  SNRs are what its own cell reads with nothing else on the map (``snr_db``)."""
         f, s = self._field(i)
         zero = np.zeros((1, self.n_targets))
-        c_own, t_own = self._powers(i, zero, only=i)
-        c_geo, t_geo = self._powers(i, zero)
+        q_own, q_geo = self._powers(i, zero, only=i), self._powers(i, zero)
         a = self._any(i)
-        c_any, t_any = a["cell"], a["train"]
-        snr = 10.0 * math.log10(s * float(c_own[0]))
+        q_any = a["q"]
+        t_own = q_own[:, 1]
+        snr = 10.0 * math.log10(s * float(q_own[0, 0]))
         others_cell = float(np.sum(np.abs(np.delete(f[:, 0], i)) ** 2))
         others_train = float(np.sum(np.mean(np.abs(np.delete(f[:, 1:], i, axis=0)) ** 2, axis=1)))
-        need = {"alone": a["need_alone"], "scene": a["need"], "geometric": self._needs(snr, s, c_geo, t_geo)}
+        need = {"alone": a["need_alone"], "scene": a["need"], "geometric": self._needs(snr, s, q_geo)}
 
         def at(x):                                   # a level change -> the SNR its own cell would read alone
             return None if x is None else snr + x
@@ -260,18 +274,18 @@ class SceneCfar:
             return 10.0 * math.log10(x) if x > 0.0 else None
 
         return {"snr_db": snr,
-                "pd_alone": self._pd(s, c_own, t_own), "pd_scene": self._pd(s, c_any, t_any),
-                "pd_scene_geometric": self._pd(s, c_geo, t_geo),
+                "pd_alone": self._pd(s, q_own), "pd_scene": self._pd(s, q_any),
+                "pd_scene_geometric": self._pd(s, q_geo),
                 # with no noise at all the cell beats its threshold or it does not: the ceiling no SNR lifts
-                "pd_scene_limit": float(np.mean(c_any > self.alpha * t_any)),
+                "pd_scene_limit": float(np.mean(self._over(q_any))),
                 # what the phase average is good to (0 where nothing is averaged): the two probabilities', and the
                 # "needs" figure's in dB -- large where the curve is flat under a ceiling barely above the reference
                 "pd_scene_se": a["se"]["pd"], "pd_scene_limit_se": a["se"]["limit"], "snr_pd90_scene_se_db": a["need_se_db"],
                 # Pd 0.9 is reached, but under a ceiling barely above it: the "needs" figure is set by how the curve
                 # creeps up to that ceiling, and moves by many dB with where the targets sit in their cells
                 "pd90_near_ceiling": bool(need["scene"] is not None
-                                          and float(np.mean(c_any > self.alpha * t_any)) < PD_REFERENCE + PD_CEILING_MARGIN),
-                "pd_scene_geometric_limit": float(c_geo[0] > self.alpha * t_geo[0]),
+                                          and float(np.mean(self._over(q_any))) < PD_REFERENCE + PD_CEILING_MARGIN),
+                "pd_scene_geometric_limit": float(self._over(q_geo)[0]),
                 "snr_pd90_alone_db": at(need["alone"]), "snr_pd90_scene_db": at(need["scene"]),
                 "snr_pd90_scene_geometric_db": at(need["geometric"]),
                 "scene_loss_db": loss(need["scene"]), "scene_loss_geometric_db": loss(need["geometric"]),

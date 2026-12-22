@@ -15,8 +15,8 @@ from conftest import SUBARRAY
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine import run_statistical, run_time
 from fmcw_radar.processing.cfar import ca_cfar_2d, cfar_window, threshold_factor
-from fmcw_radar.processing.cfarstats import (cell_correlation, cfar_pd, cfar_snr_for_pd, cfar_statistics, cfar_statistics_2d,
-                                             correlation_length, count_clusters, noise_map, training_mask)
+from fmcw_radar.processing.cfarstats import (cell_correlation, cfar_form_2d, cfar_pd, cfar_snr_for_pd, cfar_statistics, cfar_statistics_2d,
+                                             correlation_length, count_clusters, noise_map, tone_response, training_mask)
 from fmcw_radar.processing.detection import cfar_pd_monte_carlo, pd_swerling0, snr_for_pd
 from fmcw_radar.processing.windows import window
 
@@ -158,26 +158,114 @@ def _tone_pd(wd, wr, pad_r, guard, train, pfa, snr_db, frames, seed=0, per_frame
     return hit / (frames * per_frame)
 
 
+def independent_cells(n: int, pfa: float, looks: int = 1) -> dict:
+    """What ``cfar_pd`` reads of ``n`` independent training cells with nothing of the target in them: the cell under
+    test alone in the positive direction, ``n`` equal negative eigenvalues ``alpha / n``."""
+    a = threshold_factor(n, pfa, looks)
+    return {"n_looks": looks, "threshold_factor": a, "form_positive": 1.0,
+            "form_threshold_k1": a, "form_threshold_k2": a * a / n, "form_threshold_k3": a ** 3 / n ** 2,
+            "form_tone_cell": 1.0, "form_tone_k1": 0.0, "form_tone_k2": 0.0, "form_tone_k3": 0.0}
+
+
 def test_cfar_pd_closed_form():
     """Independent cells: the 1-D Monte Carlo of milestone 2, and the known
     noise level as N grows.  On the default map: tones in noise through the
-    CFAR itself; a Pd of 0.9 costs half a dB more than the known noise
+    CFAR itself; a Pd of 0.9 costs 0.28 dB more than the known noise
     level, part of it the target's own leak into its training cells."""
     snr = np.array([6.0, 10.0, 14.0])
-    ind16 = {"n_looks": 1, "threshold_factor": threshold_factor(16, 1e-4), "cut_correlation": 0.0, "tone_leak": 0.0, "n_train_eff": 16.0}
+    ind16 = independent_cells(16, 1e-4)
+    # the hand-written numbers are the library's for such cells: a 5 x 5 window less its 3 x 3 guard, nothing windowed
+    lib = cfar_statistics_2d(window("rect", 16), 1, window("rect", 64), 1, 1, 1, 1e-4)
+    assert lib["n_train"] == 16 and lib["form_rank"] == 17
+    assert all(lib[k] == pytest.approx(v, rel=1e-9, abs=1e-12) for k, v in ind16.items())
     assert np.allclose(cfar_pd(snr, ind16), cfar_pd_monte_carlo(snr, 1e-4, 16, 100_000, seed=4), atol=0.01)
-    assert float(cfar_pd(-300.0, ind16)[0]) == pytest.approx(1e-4, rel=1e-3)
-    big = {**ind16, "threshold_factor": threshold_factor(4000, 1e-4), "n_train_eff": 4000.0}
-    assert np.allclose(cfar_pd(snr, big), pd_swerling0(snr, 1e-4), atol=0.005)
+    assert float(cfar_pd(-300.0, ind16)[0]) == pytest.approx(1e-4, rel=1e-6)      # the threshold is a Gamma there: nothing approximated
+    assert np.allclose(cfar_pd(snr, independent_cells(4000, 1e-4)), pd_swerling0(snr, 1e-4), atol=0.005)
     wd, wr = window("hann", 32), window("hann", 1000)
     s = cfar_statistics_2d(wd, 1, wr, 4, 2, 8, 1e-4)
     assert s["tone_leak"] == pytest.approx(0.0062, abs=0.0005)
-    assert float(cfar_pd(-300.0, s)[0]) == pytest.approx(s["pfa_first_order"], rel=0.05)
+    assert float(cfar_pd(-300.0, s)[0]) == pytest.approx(s["pfa_cell"], rel=0.02)      # 0.9 % under: the three-moment threshold's far tail
     for snr_db in (9.0, 12.0):
-        assert _tone_pd(wd, wr, 4, 2, 8, 1e-4, snr_db, 30) == pytest.approx(float(cfar_pd(snr_db, s)[0]), abs=0.06)
+        assert _tone_pd(wd, wr, 4, 2, 8, 1e-4, snr_db, 30) == pytest.approx(float(cfar_pd(snr_db, s)[0]), abs=0.025)
     loss = cfar_snr_for_pd(0.9, s) - snr_for_pd(0.9, 1e-4)
-    assert 0.3 < loss < 0.7
+    assert 0.2 < loss < 0.4
     assert cfar_snr_for_pd(0.9, ind16) - snr_for_pd(0.9, 1e-4) == pytest.approx(1.35, abs=0.1)        # milestone 2's N = 16 loss
+
+
+def _tone_field(wd, pad_d, wr, pad_r, guard, train):
+    mask = training_mask(guard, train, (wd.size * pad_d, wr.size * pad_r))
+    h0, h1 = mask.shape[0] // 2, mask.shape[1] // 2
+    return np.concatenate([[1.0], (tone_response(wd, pad_d, np.arange(-h0, h0 + 1))[:, None]
+                                   * tone_response(wr, pad_r, np.arange(-h1, h1 + 1))[None, :])[mask]])
+
+
+@pytest.mark.parametrize("name, wd, pad_d, wr, pad_r, guard, train, looks, tol", [
+    ("the default map's windows and padding", "hann", 1, "hann", 4, 2, 8, 1, 3e-5),
+    ("Blackman", "blackman", 1, "blackman", 4, 2, 8, 1, 1e-4),
+    ("eight looks", "hann", 1, "hann", 4, 2, 8, 8, 3e-5),
+    ("nothing windowed", "rect", 1, "rect", 1, 2, 8, 1, 1e-7),
+    ("four looks, a small window", "hann", 1, "hann", 1, 1, 2, 4, 3e-5),
+    # padded on both axes, the guard is deep inside the main lobe on both (alpha c = 1.5): a few directions carry the
+    # threshold and three moments describe it less well -- where the first-order form gave no figure at all (0)
+    ("both axes padded, the guard inside the main lobe", "blackman", 4, "blackman", 4, 2, 8, 1, 3e-3)])
+def test_pd_is_the_cfars_own_test_with_the_field_as_its_mean(name, wd, pad_d, wr, pad_r, guard, train, looks, tol):
+    """``cfar_pd`` against the same probability with nothing approximated (the inversion of the form's
+    characteristic function), across the curve."""
+    w_d, w_r = window(wd, 32), window(wr, 256)
+    st = cfar_statistics_2d(w_d, pad_d, w_r, pad_r, guard, train, 1e-4, looks)
+    form = cfar_form_2d(w_d, pad_d, w_r, pad_r, guard, train, 1e-4, looks)
+    field = _tone_field(w_d, pad_d, w_r, pad_r, guard, train)
+    assert form.outside(field) < 1e-5 and form.rank == st["form_rank"] <= st["n_train"] + 1
+    assert form.coords(field) == pytest.approx([st["form_tone_cell"], st["form_tone_k1"], st["form_tone_k2"], st["form_tone_k3"]], rel=1e-12)
+    need = cfar_snr_for_pd(0.9, st)
+    b2 = form.project(field)
+    for snr_db in (need - 6.0, need - 3.0, need - 1.0, need, need + 2.0):
+        assert float(cfar_pd(snr_db, st)[0]) == pytest.approx(form.pd_by_inversion(looks * 10.0 ** (snr_db / 10.0) * b2), abs=tol), (name, snr_db)
+    # and with no field the inversion is the exact false-alarm probability (the residue formula's); the figure the
+    # library quotes is under it there by what three moments miss of the threshold's far tail
+    assert form.pd_by_inversion(0.0 * b2) == pytest.approx(st["pfa_cell"], rel=1e-5)
+    low = float(cfar_pd(-300.0, st)[0]) / st["pfa_cell"]
+    assert (0.2 < low < 0.3) if tol > 1e-3 else (0.97 < low <= 1.0 + 1e-9)
+    # a padded map's cells hold fewer directions than there are cells; a field that is not this map's lies outside them
+    if pad_r > 1:
+        rng = np.random.default_rng(0)
+        assert form.rank < 0.6 * field.size and form.outside(rng.standard_normal(field.size) + 1j * rng.standard_normal(field.size)) > 0.5
+    else:
+        assert form.rank == field.size
+
+
+def test_the_first_order_form_dropped_a_term_that_always_helps():
+    """Until 0.2.44 the training mean was ``c_w S + c |n|^2 + (1 - c) G``: the target's leak and the noise added as
+    powers.  The noise in a training cell that is correlated with the test cell's beats against the leak there, in
+    step with the beat in the test cell: where the noise pulls the cell down it pulls the threshold down too.  The
+    old form, written out here, is 0.02 under the form's own figure at Pd 0.9; with that one term put back it is
+    within 0.003."""
+    from scipy.special import roots_genlaguerre
+    from fmcw_radar.processing.detection import ncx2_sf
+
+    w_d, w_r = window("hann", 64), window("hann", 1000)                                 # the default map
+    st = cfar_statistics_2d(w_d, 1, w_r, 4, 2, 8, 1e-4)
+    a, c, c_w, n_eff = st["threshold_factor"], st["cut_correlation"], st["tone_leak"], st["n_train_eff"]
+    mask = training_mask(2, 8, (64, 4000))
+    h0, h1 = mask.shape[0] // 2, mask.shape[1] // 2
+    leak = _tone_field(w_d, 1, w_r, 4, 2, 8)[1:]
+    noise = (cell_correlation(w_d, 1, np.arange(-h0, h0 + 1))[:, None] * cell_correlation(w_r, 4, np.arange(-h1, h1 + 1))[None, :])[mask]
+    kappa = np.mean(np.conj(leak) * noise)              # the training cells' mean of (leak)* x (noise correlation with the cell)
+    assert float(np.mean(np.abs(leak) ** 2)) == pytest.approx(c_w, rel=1e-9) and float(np.mean(np.abs(noise) ** 2)) == pytest.approx(c, rel=1e-9)
+    x, wq = roots_genlaguerre(48, n_eff - 1.0)
+    g, wq = x / n_eff, wq / wq.sum()
+
+    def first_order(snr_db: float, cross: bool) -> float:
+        s = 10.0 ** (snr_db / 10.0)
+        one = abs(1.0 - a * np.conj(kappa)) ** 2 if cross else 1.0
+        rhs = (a * (1.0 - c) * g - s * (1.0 - a * c_w)) / (1.0 - a * c) + s * one / (1.0 - a * c) ** 2
+        return float(ncx2_sf(2.0 * np.maximum(rhs, 0.0), 2, 2.0 * s * one / (1.0 - a * c) ** 2) @ wq)
+
+    need = cfar_snr_for_pd(0.9, st)
+    assert need == pytest.approx(12.03, abs=0.01)
+    assert first_order(need, False) == pytest.approx(0.879, abs=0.004)                  # what 0.2.43 said at this SNR
+    assert first_order(need, True) == pytest.approx(0.9, abs=0.004)
+    assert a * abs(kappa) == pytest.approx(0.085, abs=0.005)                            # the term: 8.5 % of the cell's own beat
 
 
 def test_ghost_targets_enter_the_false_alarm_account():
@@ -276,8 +364,8 @@ def test_time_engine_noise_only_frame_false_alarms_at_the_exact_rate():
 def test_the_statistics_can_be_vendored_without_the_config_layer(tmp_path):
     """``cfarstats.py`` and ``rd.py`` import nothing of the config layer when
     they load: copied with the three modules they stand on into a package of
-    another name, they load and compute -- the 12.24 dB the default radar's
-    CA-CFAR needs for Pd 0.9 (Hann windows, range padded four times: 0.49 dB
+    another name, they load and compute -- the 12.03 dB the default radar's
+    CA-CFAR needs for Pd 0.9 (Hann windows, range padded four times: 0.28 dB
     over a known noise level), and the 11.80 dB of a map with no window and
     no padding (0.05 dB).  The loss is the map's, not a constant."""
     import ast
@@ -311,6 +399,6 @@ def test_the_statistics_can_be_vendored_without_the_config_layer(tmp_path):
         sys.path.remove(str(tmp_path))
         for k in [k for k in sys.modules if k == "vend_proc" or k.startswith("vend_proc.")]:
             del sys.modules[k]
-    assert need == cfar_snr_for_pd(0.9, cfar_statistics(cfg)) == pytest.approx(12.24, abs=0.005)
-    assert need - snr_for_pd(0.9, p.cfar_pfa) == pytest.approx(0.49, abs=0.005)
+    assert need == cfar_snr_for_pd(0.9, cfar_statistics(cfg)) == pytest.approx(12.03, abs=0.005)
+    assert need - snr_for_pd(0.9, p.cfar_pfa) == pytest.approx(0.28, abs=0.005)
     assert bare == pytest.approx(11.80, abs=0.005) and bare - snr_for_pd(0.9, p.cfar_pfa) == pytest.approx(0.05, abs=0.005)

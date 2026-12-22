@@ -14,7 +14,7 @@ from fmcw_radar.config import apply_overrides, load_config
 from fmcw_radar.engine import run_statistical
 from fmcw_radar.engine.statistical import scene_cfar
 from fmcw_radar.engine.timedomain import run_time
-from fmcw_radar.processing.cfarstats import cfar_pd, cfar_pd_steady, cfar_statistics, cfar_statistics_2d
+from fmcw_radar.processing.cfarstats import cfar_form_2d, cfar_pd, cfar_statistics, cfar_statistics_2d, tone_response, training_mask
 from fmcw_radar.processing.scenecfar import PHASE_DRAWS, PHASE_DRAWS_MAX, PHASE_SE_TARGET, block_se, phase_sets
 from fmcw_radar.processing.windows import window
 from fmcw_radar.report import build, to_markdown
@@ -46,15 +46,21 @@ def wall(base):
     return cfg, scene
 
 
-def test_cfar_pd_steady_is_cfar_pd_when_the_training_cells_hold_the_targets_own_leak():
+def test_the_forms_pd_is_cfar_pd_when_the_cells_hold_a_tone_standing_on_the_cell():
     for looks in (1, 4):
-        st = cfar_statistics_2d(window("hann", 32), 1, window("hann", 128), 4, 2, 8, 1e-4, looks)
+        wd, wr = window("hann", 32), window("hann", 128)
+        st = cfar_statistics_2d(wd, 1, wr, 4, 2, 8, 1e-4, looks)
+        form = cfar_form_2d(wd, 1, wr, 4, 2, 8, 1e-4, looks)
+        mask = training_mask(2, 8, (32, 512))
+        h0, h1 = mask.shape[0] // 2, mask.shape[1] // 2
+        field = np.concatenate([[1.0], (tone_response(wd, 1, np.arange(-h0, h0 + 1))[:, None] * tone_response(wr, 4, np.arange(-h1, h1 + 1))[None, :])[mask]])
         snr_db = np.array([-5.0, 6.0, 11.0, 14.0, 25.0])
         s = looks * 10.0 ** (snr_db / 10.0)
-        assert cfar_pd_steady(s, st["tone_leak"] * s, st) == pytest.approx(cfar_pd(snr_db, st), abs=1e-12)
-    # more in the training cells: a lower probability; more in the cell: a higher one
-    st = cfar_statistics_2d(window("hann", 32), 1, window("hann", 128), 4, 2, 8, 1e-4)
-    assert cfar_pd_steady(20.0, 1.0, st)[0] < cfar_pd_steady(20.0, 0.2, st)[0] < cfar_pd_steady(40.0, 0.2, st)[0]
+        assert form.pd(s[:, None] * form.coords(field)[None, :]) == pytest.approx(cfar_pd(snr_db, st), abs=1e-12)
+    # ten times the field in the training cells (20 dB: the threshold above the cell itself): hardly ever over; and
+    # the whole field stronger: more often
+    more = np.concatenate([field[:1], 10.0 * field[1:]])
+    assert form.pd(s[2] * form.coords(more)) < 0.01 < form.pd(s[2] * form.coords(field)) < form.pd(2.0 * s[2] * form.coords(field))
 
 
 def test_the_phase_sets_keep_the_target_at_zero_and_fill_the_circle():
@@ -129,8 +135,7 @@ def test_many_comparable_interferers_take_more_phase_sets_and_the_row_says_what_
     assert len(kept) == 11 and 0.3 < r["pd_scene_limit"] < 0.7 and r["snr_pd90_scene_db"] is None
     assert r["phase_draws"] == PHASE_DRAWS_MAX and 0.001 < r["pd_scene_limit_se"] < 0.02 and 0.001 < r["pd_scene_se"] < 0.02
     # the first 256 sets alone: an error above what the sequence is carried on for, and an honest one
-    cell, train = scene._powers(0, phase_sets(scene.n_targets, 0, PHASE_DRAWS))
-    over = cell > scene.alpha * train
+    over = scene._over(scene._powers(0, phase_sets(scene.n_targets, 0, PHASE_DRAWS)))
     assert block_se(over) > PHASE_SE_TARGET and abs(float(np.mean(over)) - r["pd_scene_limit"]) < 4.0 * block_se(over)
     # and the map itself, counted
     mc = scene.monte_carlo(0, 600, seed=4)
@@ -184,15 +189,41 @@ def test_the_closed_form_follows_a_monte_carlo_of_the_map_itself(wall, snr_db, h
     assert abs(mc["pd"] - closed) < 3.5 * sigma + 0.01
 
 
+def test_a_target_alone_is_detected_as_often_as_the_map_counts(base):
+    """The figure the report's "Pd 0.9 needs" is read off, held to 8000 counted frames.  The first-order form
+    (until 0.2.43) said 0.868 here; the map counts 0.895 +- 0.003 and the form with the field as its mean 0.899."""
+    scene, _ = scene_cfar(base)
+    closed = scene.pd(0, 12.2, "alone")
+    hits = sum(scene.monte_carlo(0, 1000, seed=seed, snr_db=12.2, alone=True)["detections"] for seed in range(40, 48))
+    counted = hits / 8000.0
+    sigma = math.sqrt(counted * (1.0 - counted) / 8000.0)
+    assert closed == pytest.approx(0.899, abs=0.002) and abs(counted - closed) < 2.5 * sigma < 0.01
+
+
+def test_a_field_that_is_not_this_maps_is_refused(base, monkeypatch):
+    # the detection probability is taken in the directions the map's noise has on the CFAR's cells.  Statistics of a
+    # padded Hann map know 162 of them; the response of an unwindowed map has 1.3e-3 of its power elsewhere, which
+    # would be dropped without a word.  (The guard is coarse: Hann against Blackman is 1e-5 and passes.)
+    import fmcw_radar.processing.scenecfar as sc
+
+    rect = apply_overrides(base, {"processing.window_range": "rect", "processing.window_doppler": "rect"})
+    real = sc.cfar_form
+    monkeypatch.setattr(sc, "cfar_form", lambda cfg: real(base))
+    with pytest.raises(ValueError, match="outside"):
+        scene_cfar(rect)
+    monkeypatch.setattr(sc, "cfar_form", real)
+    for cfg in (base, rect):
+        scene, _ = scene_cfar(cfg)
+        assert scene.form.outside(scene._field(0)[0][0]) < 1e-5
+
+
 def test_the_search_for_pd_090_stays_near_the_answer(wall, monkeypatch):
     # SciPy 1.8.1 (the phone's) takes sqrt(SNR) long over a non-central chi-square: a probe at 120 dB above the
     # target cost 20 s a row there and ran the phone-versions CI job out of its 40 minutes
-    import fmcw_radar.processing.scenecfar as sc
-
     _, scene = wall
     asked = []
-    real = sc.cfar_pd_steady
-    monkeypatch.setattr(sc, "cfar_pd_steady", lambda cell, training, stats: (asked.append(float(np.max(cell))), real(cell, training, stats))[1])
+    real = scene.form.pd
+    monkeypatch.setattr(scene.form, "pd", lambda coords: (asked.append(float(np.max(coords[..., 0]))), real(coords))[1])
     rows = [scene.row(i) for i in range(3)]
     assert len(asked) > 40 and 10.0 * math.log10(max(asked)) < max(r["snr_db"] for r in rows) + 8.0     # the row's own SNR, not a far end
     assert rows[2]["snr_pd90_scene_db"] is None and rows[1]["snr_pd90_scene_db"] is not None
@@ -224,7 +255,7 @@ def test_the_time_engines_frame_holds_the_field_the_closed_form_sums(wall):
     for i in range(scene.n_targets):
         c = scene.cells[i]
         patch = power[np.ix_((c[0] + np.arange(-h0, h0 + 1)) % power.shape[0], (c[1] + np.arange(-h1, h1 + 1)) % power.shape[1])]
-        cell, train = scene._powers(i, zero)                                # the table's own phases: what the time engine's delays give
+        cell, train = scene._powers(i, zero)[:, :2].T                       # the table's own phases: what the time engine's delays give
         level = scene.level_db[i] - scene.level_db[0]
         cut_db = 10.0 * math.log10(patch[h0, h1])
         ref = cut_db - (10.0 * math.log10(cell[0]) + level) if ref is None else ref

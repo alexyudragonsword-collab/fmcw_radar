@@ -357,7 +357,7 @@ def test_the_leakage_config_is_the_default_with_the_model_and_its_filter_on():
     assert ra["detection"]["range_at_pd"]["if_band_range_m"] == rb["detection"]["range_at_pd"]["if_band_range_m"]
     assert 0.64 < ra["detection"]["snr_cell_db"] - rb["detection"]["snr_cell_db"] < 0.66
     # the SNR-limited range is the link budget's, without the receiver's compression by the leakage: the 0.65 dB
-    # is not in it, as the report's not_included says (it would be 19.35 m and not 20.09; ROADMAP P2 #7 -- 0.03 m while the cost was 0.02 dB)
+    # is not in it, as the report's not_included says (it would be 19.57 m and not 20.32; ROADMAP P2 #7 -- 0.03 m while the cost was 0.02 dB)
     assert rb["detection"]["range_at_pd"]["snr_limited_range_m"] == pytest.approx(ra["detection"]["range_at_pd"]["snr_limited_range_m"], abs=0.01)
     # the sub-array's levels: the 0.02 dB of 0.2.34 -- 0.2.36
     sa, sb = (rpt.build(apply_overrides(c, {**lin, **SUBARRAY})) for c in (a, b))
