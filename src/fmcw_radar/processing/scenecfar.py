@@ -151,7 +151,7 @@ class SceneCfar:
         return cfar_pd_steady(k * cell, k * train, self.stats)
 
     def _pd(self, s: float, cell: np.ndarray, train: np.ndarray, shift_db: float = 0.0) -> float:
-        return float(np.mean(self._pd_each(s, cell, train, shift_db)))
+        return min(1.0, float(np.mean(self._pd_each(s, cell, train, shift_db))))      # the quadrature's weights sum to 1 + 2e-16
 
     def _any(self, i: int) -> dict:
         """Target ``i`` among the others at any carrier phase: the phase sets it took, the two powers at each, what
@@ -163,7 +163,10 @@ class SceneCfar:
         c_own, _ = self._powers(i, np.zeros((1, self.n_targets)), only=i)
         snr = 10.0 * math.log10(s * float(c_own[0]))
         need_alone = self._needs(snr, s, *self._powers(i, np.zeros((1, self.n_targets)), only=i))
-        draws = PHASE_DRAWS
+        # a target alone has no phase to average over: one set, so "among the others" is the same arithmetic as
+        # "alone" and equals it to the bit (a mean of 256 equal numbers is not that on every machine: 3.6e-15 dB
+        # apart on the CI runners, fmcw_radar PR #62)
+        draws = PHASE_DRAWS if self.n_targets > 1 else 1
         while True:
             cell, train = self._powers(i, phase_sets(self.n_targets, i, draws))
             more = self.n_targets > 1 and draws < PHASE_DRAWS_MAX
@@ -187,7 +190,7 @@ class SceneCfar:
             # the error in dB: the probability's over the curve's slope there (a flat curve under its ceiling: many dB)
             slope = (self._pd(s, cell, train, need + 0.05) - self._pd(s, cell, train, need - 0.05)) / 0.1
             need_se_db = se["need"] / slope if slope > 1e-9 else None
-        out = {"draws": draws if self.n_targets > 1 else 1, "cell": cell, "train": train, "need": need, "need_alone": need_alone, "se": se,
+        out = {"draws": draws, "cell": cell, "train": train, "need": need, "need_alone": need_alone, "se": se,
                "need_se_db": need_se_db}
         self._any_phase[i] = out
         return out
