@@ -79,6 +79,7 @@ import numpy as np
 from scipy.signal import correlate2d
 from scipy.special import roots_genlaguerre
 from scipy.stats import beta as _beta
+from scipy.stats import chi2 as _chi2
 from scipy.stats import gamma as _gamma
 from .detection import ncx2_sf as _ncx2_sf
 
@@ -167,7 +168,22 @@ def cfar_pd_steady(cell, training, stats: dict, n_grid: int = 400) -> np.ndarray
         wq = np.full(n_grid, 1.0 / n_grid)
     s, t = cell[..., None], training[..., None]
     rhs = (a * (t + (1.0 - c) * k * g) + s * a * c / (1.0 - a * c)) / (1.0 - a * c)
-    return _ncx2_sf(2.0 * rhs, 2 * k, np.maximum(2.0 * s / (1.0 - a * c) ** 2, 1e-12)) @ wq
+    return _ncx2_sf_where_open(2.0 * rhs, 2 * k, np.maximum(2.0 * s / (1.0 - a * c) ** 2, 1e-12)) @ wq
+
+
+def _ncx2_sf_where_open(x: np.ndarray, df: int, nc: np.ndarray) -> np.ndarray:
+    """``ncx2_sf`` evaluated only where it is not 0 or 1 to 1e-16.  A non-central chi-square is ``|a + n|^2`` with
+    ``|a|^2 = nc`` and ``|n|^2`` a chi-square of ``df``, so ``|sqrt(x) - sqrt(nc)| <= |n|``: beyond the radius ``r``
+    that ``|n|`` exceeds once in 1e16, the survival function is 1 (below) or 0 (above) to that.  At 40 dB of SNR
+    nearly every point of a phase average is out there, and the series costs the square root of ``nc`` a point."""
+    x, nc = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(nc, dtype=float))
+    r = math.sqrt(float(_chi2.isf(1e-16, df)))
+    rx, rn = np.sqrt(np.maximum(x, 0.0)), np.sqrt(nc)
+    out = np.where(rx <= rn - r, 1.0, 0.0)
+    open_ = np.abs(rx - rn) < r
+    if np.any(open_):
+        out[open_] = _ncx2_sf(x[open_], df, nc[open_])
+    return out
 
 
 def cfar_snr_for_pd(pd: float, stats: dict) -> float:
