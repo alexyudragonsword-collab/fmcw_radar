@@ -39,7 +39,7 @@ blanking 的时长,0.2.1:距离窗按剩下的样本重配,`cfg.n_blank` 是样�
 - `VirtualArray(cfg)`:`x_v`、`filled`、`snapshot(theta, doppler)`、`estimate(snapshot, doppler)`、`beamwidth_deg`、`crlb_sigma_deg`、`angle_error_budget(snr_chirp_db, theta, doppler)`、`coupling_bias_deg`、
   `tdm_bias_deg`、`sweep_squint`。`leakage_budget(cfg)` 与 `leakage_tones(cfg)`;0.2.34:`leakage_snr_loss_db(cfg)`(泄漏让格点 SNR 掉多少)、`isolation_for_snr_loss(cfg, loss_db=1.0)`(掉这么多所需的隔离)、
   `leakage_need(cfg)`(报告 `leakage` 里的那组:电平、压缩点与余量、SNR 损失、所需隔离与余量,以及不开高通时的同一组;路径时延带 `assumed` 标签);`cfar_pd_monte_carlo(snr_db, pfa, n_train, trials, swerling=0|1)`、
-  `cfar_pd_swerling1`、`cfar_statistics(cfg)` / `cfar_statistics_2d(..., n_looks)` / `cfar_pd(snr_db, stats)` / `cfar_pd_steady(cell, training, stats)` / `cfar_snr_for_pd`(`processing.cfarstats`)、
+  `cfar_pd_swerling1`、`cfar_statistics(cfg)` / `cfar_statistics_2d(..., n_looks)` / `cfar_pd(snr_db, stats)` / `cfar_snr_for_pd`,以及 0.2.44 起的 `cfar_form(cfg)` / `cfar_form_2d(...)` → `CfarForm`(`coords(场)`、`pd(coords)`、`pd_by_inversion`:CFAR 判决式带上一个稳态的复数场;`cfar_pd_steady` 删了;`stats` 要由 `cfar_statistics_2d` 给,它带 `form_*` 几个键)(`processing.cfarstats`)、
   `scene_cfar(cfg)` → `(SceneCfar, 行号)`(`engine.statistical`;`SceneCfar.row(i)`、`.pd(i, snr_db, "any" | "geometric" | "alone")`、`.monte_carlo(i, trials, seed, snr_db, phases="random" | "geometric", alone)` 返回检出次数与帧数)、
   `threshold_factor(n, pfa, n_looks)` / `ca_cfar_2d(..., n_looks)` / `cfar_window(shape, guard, train)`、`hpf_attenuation_db` / `apply_hpf`;`range_window(name, n, n_blank)` 是 blanking 后的距离窗(所有距离 FFT 与窗统计都走它)。
 - `compliance_check(cfg)`(`fmcw_radar.link`)→ `ComplianceResult`:发射端对 47 CFR §15.255(c)(2)。`applies` / `why`、`tiers`(每档:`in_band`、`scenario`、`off_time`、

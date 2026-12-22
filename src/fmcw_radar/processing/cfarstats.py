@@ -155,7 +155,7 @@ def cfar_pd(snr_db, stats: dict) -> np.ndarray:
                     k, k * snr[:, None] * tone[None, :])
 
 
-_GL_X, _GL_W = np.polynomial.legendre.leggauss(64)       # 48 already agree with 400 to 1e-15 (tests/test_cfarstats.py)
+_GL_X, _GL_W = np.polynomial.legendre.leggauss(64)       # against 600 nodes: 3e-13 at worst (4 chirps; 48 nodes 2e-9)
 _GL_X, _GL_W = 0.5 * (_GL_X + 1.0), 0.5 * _GL_W                          # on [0, 1]
 _WH_SPAN = 9.0                          # standard deviations of the Gamma's cube root the quadrature covers each way
 

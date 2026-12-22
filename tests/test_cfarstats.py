@@ -274,10 +274,10 @@ def test_ghost_targets_enter_the_false_alarm_account():
     0.08 of a bin and does not break the quantisation up: the spurs sit
     37 dB under the target, and under the human at 5 m (32 chirps) with the
     transmitter at full power into 10 dBi a channel (the sub-array,
-    conftest.SUBARRAY: the levels of 0.2.12) a frame holds 1.4 of them, two
+    conftest.SUBARRAY: the levels of 0.2.12) a frame holds 1.35 of them, two
     in view, on the time engine's map too.  Backed off 8 dB to the limit, as
     that radar has to be, the spurs are where they were relative to the
-    target and 8 dB closer to the noise: 0.03 a frame.  The default since
+    target and 8 dB closer to the noise: 0.02 a frame.  The default since
     0.2.37 -- one element's 3.5 dBi a channel, the same EIRP -- has the
     target another 6.5 dB closer to the noise (the receive antenna's): 0.002
     a frame, the ghosts 5 dB under the noise.  On the 5 ps placeholder before
@@ -288,16 +288,16 @@ def test_ghost_targets_enter_the_false_alarm_account():
     base = apply_overrides(RadarConfig(), {"chirp.n_chirps": 32, **SUBARRAY, "frontend.tx_backoff_db": 0.0})
     human = run_statistical(base).cfar
     now = run_statistical(apply_overrides(RadarConfig(), {"chirp.n_chirps": 32})).cfar
-    assert now["ghost_detections_per_frame"] == pytest.approx(0.0022, abs=0.0005) and now["pd_target"] > 0.999
+    assert now["ghost_detections_per_frame"] == pytest.approx(0.0019, abs=0.0003) and now["pd_target"] > 0.999
     assert [g["level_dbc"] for g in now["ghosts"]] == [g["level_dbc"] for g in backed["ghosts"]]
     assert all(g["snr_db"] == pytest.approx(b["snr_db"] - 6.5, abs=0.1) for g, b in zip(now["ghosts"], backed["ghosts"]))
-    assert backed["ghost_detections_per_frame"] == pytest.approx(0.026, abs=0.005) and backed["pd_target"] > 0.999
+    assert backed["ghost_detections_per_frame"] == pytest.approx(0.021, abs=0.003) and backed["pd_target"] > 0.999
     assert [g["level_dbc"] for g in backed["ghosts"]] == [g["level_dbc"] for g in human["ghosts"]]       # the same spurs
     # 7.85-7.99 dB, not 8: under each ghost lies the target's LO-noise sideband at the ghost's offset, and that follows the target
     # (0.2.31: the floor is read where the ghost sits; the one at -5.3 m, mirrored next to the target, has the least of it)
     assert all(g["snr_db"] == pytest.approx(h["snr_db"] - 7.92, abs=0.08) for g, h in zip(backed["ghosts"], human["ghosts"]))
     assert human["ghosts_vouched"] and human["pd_target"] > 0.999
-    assert human["ghost_detections_per_frame"] == pytest.approx(1.40, abs=0.05)
+    assert human["ghost_detections_per_frame"] == pytest.approx(1.35, abs=0.03)
     assert all(-40.0 < g["level_dbc"] < -37.0 for g in human["ghosts"][:3])
     seen = [g for g in human["ghosts"] if g["in_view"] and g["pd"] > 0.4]
     assert len(seen) == 2
