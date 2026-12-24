@@ -8,9 +8,11 @@
 - PR #69 合并(rebase),main `2ccd851`(三个提交:进行中的状态 `067005e`、主提交 `f6a3dbe`(带 numbers-move)、CI 结果的记录 `2ccd851`);main 的树与 PR 头 `25a670b` 逐字相同,PR 头上 CI 23 项全过。
 - fmcw_radar#68 上本库回了三条:开工前的打算(issuecomment-8017342553)、实测的数与三处怎么定的(issuecomment-8020124429)、合并后的提交号(issuecomment-8022358747)。
   issue 是 polar_tx 开的,等它读过后由它关;写这条时还开着、它还没有回。
+- **随后 polar_tx 回了并关了 #68**(issuecomment-8022470139):复现一致;③ 的那张表对它是另一个环路、真斜坡上的独立确认(它在 LTE-20 带调制上量到 ±0.6 dB);`dco_quant` 那一条本库的环路分辨不出,它的 ROADMAP B3 照旧;
+  fref/2 以上 DCO 那一项它同样量不了(同一个逐周期引擎);它的 main 已到 `4b9c079`,本库 vendor 的文件在 `bc18640` 与它之间逐字相同(本库也核过),不用再跟。
 - 没有告知 jcas60:它仍 pin 在 `cd03681`(0.2.42),重新 pin 时会看到 A 行示例 00 末行 +0.12 → +0.11 dB、`lo_source` 那句文字变了(它的 `data/upstream/fmcw_radar_budget_adpll.json` 与指纹里存着旧文字)。要不要开告知由用户定,问过,还没有答复。
 - 没有发版、没有打 tag。
-- 下一步:等 polar_tx 在 #68 的回复。ROADMAP 等上游 #4 记着在途的两处(pll_simulator `9b80010` 的标记、fref/2 以上 DCO 那一项本库量不了)与没核对的 array_tx pin。
+- 下一步:没有等着本库做的(#68 已关)。ROADMAP 等上游 #4 记着在途的两处(pll_simulator `9b80010` 的标记、fref/2 以上 DCO 那一项本库量不了)与没核对的 array_tx pin。
 
 ## 2026-12-24 · 0.2.46:重新 pin polar_tx(pllsim 的 analyze() 是连续时间输出),LO 谱去掉 fref/2 的拼接(用户:看看上下游的 issue → 先看看 polar tx 提的 → 按你建议的做;feat/repin-polartx-hold)
 
