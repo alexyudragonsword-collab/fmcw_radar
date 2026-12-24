@@ -75,9 +75,9 @@ def test_profile_says_what_the_reference_rate_record_holds_of_it(cfg60):
     """``in_record``: the loop's record at the reference instants, joined by
     straight lines (the time engine's reading of the chirp curve), is every
     word-path term whole and the DCO's less what it does between two
-    instants.  What is left is a white floor in band -- the DCO's walk
-    folded by the sampler, k2 pi^2 / (3 fref^2), 3.3 times the walk at fref
-    -- and the DCO alone far out."""
+    instants.  What is left is a white floor well inside the loop's
+    bandwidth -- the DCO's walk folded by the sampler, k2 pi^2 / (3 fref^2),
+    3.3 times the walk at fref -- and the DCO alone far out."""
     prof = LOProfile.from_config(cfg60)
     pll, fref, n2 = build_adpll(cfg60), cfg60.lo.fref_hz, cfg60.lo_mult ** 2
     assert prof.in_record is not None and np.all(prof.in_record <= prof.s_phi) and np.all(prof.in_record >= 0.0)
@@ -93,7 +93,9 @@ def test_profile_says_what_the_reference_rate_record_holds_of_it(cfg60):
     floor = n2 * osc.k2 * np.pi ** 2 / (3.0 * fref ** 2)
     assert float(rest.psd(1e4)) == pytest.approx(floor, rel=0.03)
     low = np.geomspace(1e3, 5e6, 40)
-    assert np.all(np.abs(rest.psd(low) / floor - 1.0) < 0.15)                           # the loop's peaking moves it by 13 %
+    shape = rest.psd(low) / floor                                                       # the loop's response shapes it near its bandwidth:
+    assert 0.5 < shape.min() < 0.6 and 1.05 < shape.max() < 1.2                         # 0.56 at 0.45 MHz, 1.12 at 1.7 MHz (loop 1 MHz)
+    assert np.all(np.abs(shape[low < 1e4] - 1.0) < 0.02)
     assert float(prof.l_dbc(1e6)) - float(rest.l_dbc(1e6)) > 40.0                       # 42 dB under the profile at 1 MHz
     for f in (2.5 * fref, 10.5 * fref):
         assert float(rest.psd(f)) == pytest.approx(n2 * float(osc.psd(f)), rel=0.01)
@@ -157,8 +159,8 @@ def test_multiplier_scales_the_phase_noise_by_20_log_n():
 def test_file_profile_reads_back_the_live_analysis(cfg60):
     live = LOProfile.from_config(cfg60)
     filed = LOProfile.from_config(apply_overrides(cfg60, {"lo.profile": "data/clock_profiles/adpll_15g_fingerprint.yaml"}))
-    # the whole of it (until 0.2.45 the file stopped at 0.482 fref and read flat beyond: 9 dB over the live
-    # profile at fref, 15 dB at 10 fref)
+    # the whole of it (until 0.2.45 the file stopped at 0.482 fref and read flat beyond: 14.3 dB over the live
+    # profile at fref, 20.4 dB at 10 fref)
     f = np.geomspace(1e3, 2.5e9, 80)
     assert filed.f_hz[-1] == pytest.approx(live.f_hz[-1]) and filed.f_hz.size == live.f_hz.size
     assert np.max(np.abs(live.l_dbc(f) - filed.l_dbc(f))) < 0.05

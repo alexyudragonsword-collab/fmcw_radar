@@ -12,13 +12,13 @@ RX mutual coupling (array_tx's matrix at the carrier) and the DBF estimate, nois
 
 time engine, 32 noise seeds x 8 chirps, the estimate at the target's cell (an RMS over 32 seeds is good to +-12 %):
   case                               | mean error [deg] | RMS error [deg] | expected [deg] | bound [deg]
-  no coupling, compensated           |           +0.055 |           0.224 |          0.217 |       0.122
+  no coupling, compensated           |           +0.055 |           0.225 |          0.217 |       0.122
   survey coupling, uncalibrated      |           -0.241 |           0.344 |          0.217 |       0.122
   survey coupling, calibrated        |           +0.054 |           0.280 |          0.217 |       0.122
-  no coupling, NOT compensated       |           +2.766 |           2.777 |          0.215 |       0.122
+  no coupling, NOT compensated       |           +2.766 |           2.776 |          0.215 |       0.122
   the first case's snapshots re-read: with the true Doppler 0.219 deg (expected 0.215); with the true Doppler and uniform weights 0.121 deg (expected 0.141, the bound at the processed SNR); the Doppler estimate itself is off by 6.8 Hz RMS
 
 two targets (the bundled config's human at 20 deg and car at -10 deg, 30 cm apart), angle at each one's cell:
-  human  at 5 m, +20 deg: found 5.003 m, estimate +19.97 deg
-  car    at 5.3 m, -10 deg: found 5.303 m, estimate -10.01 deg
+  human  at 5 m, +20 deg: found 5.003 m, estimate +19.99 deg
+  car    at 5.3 m, -10 deg: found 5.303 m, estimate -10.00 deg
   wrote examples/output/07_mimo_angle.png

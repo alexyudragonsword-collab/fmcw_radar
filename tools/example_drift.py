@@ -81,6 +81,7 @@ DOC_SKIP = ("cairn/LOG.md",)
 # what differs between machines and runs without a change: timings, and the
 # checkout's absolute path in the "wrote <figure>" lines
 _MASKS = ((re.compile(r"\[\s*\d+(?:\.\d+)?\s*s\]"), "[~s]"),
+          (re.compile(r"(\[[a-z_]+, )\d+(?:\.\d+)?\s*s\]"), r"\1~s]"),       # "[event, 0.20 s]": example 02's engine timings
           (re.compile(r"\bin \d+(?:\.\d+)?\s*s\b"), "in ~s"),
           (re.compile(r"(?<!\S)/\S*?/(?=examples/output\b)"), ""))
 

@@ -35,6 +35,10 @@ def test_expected_outputs_are_stored_normalised(drift):
 def test_timings_and_paths_are_masked(drift):
     raw = "a  [3.2s]\n18 runs in 33s\n  wrote /home/runner/work/d/d/examples/output/00_x.png\n"
     assert drift.normalise(raw) == "a  [~s]\n18 runs in ~s\n  wrote examples/output/00_x.png\n"
+    # example 02's engine timings: "[event, 0.20 s]" slipped past the first rule until 0.2.46, four changed lines on every machine
+    assert drift.normalise("matched, event (loop + quantisation) [event, 0.20 s]\nx [response, 12 s] y\n") == \
+        "matched, event (loop + quantisation) [event, ~s]\nx [response, ~s] y\n"
+    assert drift.normalise("gain 1.05 -> 1.03 [3 chirps, 2 s]\n") == "gain 1.05 -> 1.03 [3 chirps, 2 s]\n"       # not a timing of that form
 
 
 def test_changes_pair_numbers(drift):

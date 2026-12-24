@@ -5,7 +5,7 @@ summary: "七条铁律的论证:为什么配置是唯一真值、为什么 range
 tags: [architecture, invariants, radar, range-correlation, adpll]
 contains: [decision, lesson]
 created: "2026-11-06"
-updated: "2026-11-12"
+updated: "2026-12-24"
 related: [chirp-engine, range-correlation]
 authoring_mode: ai_generated
 ---
@@ -51,8 +51,9 @@ polar_tx(main,现 pin b007e60;最初 7057738)被 vendor 进来做 chirp 发生�
 - **chirp 引擎绕过 `ADPLLTwoPoint` 的 event 模式**:它做载波恢复式去趋势,雷达要的是 `freq_out` 本身。
   (更正 2026-11-12:原来还写着"它会因有效域指标 495 % UI/周期发 RuntimeWarning"——polar_tx a6c65f0 起这个告警没有了,有效域换成"TDC 量程盖住一个 DCO 周期",见 `chirp-engine.md`。)response 模式仍经 `ADPLLTwoPoint`(线性化参照)。见 `chirp-engine.md`。
 - **相噪与量化不重复计**:chirp 引擎 `noise=False`(确定性的环路 + TDC / DCO 量化 + dither),随机相噪只经 `LOProfile`(analyze() 预算 ×N²)进入两个引擎。
-- **LO 剖面在 fref/2 以上只取 DCO 自身的 Leeson 噪声**:采样环路的线性模型在 fref/2 以上是镜像(量化噪声折回),没有意义;
-  环路在那里对 DCO 不起作用,所以剖面延到波形 Nyquist 时只用 DCO 的 1/f² 到底噪。拍频音的相干部分是 exp(−σ²/2),
+- **LO 剖面是环路输出的连续时间相位,整条都是**(0.2.46;`analyze().pn_breakdown`,延到波形 Nyquist)。混频器看到的是连续时间的输出,不是参考时刻上的采样。
+  **更正(2026-12-24)**:这里原来写"LO 剖面在 fref/2 以上只取 DCO 自身的 Leeson 噪声:采样环路的线性模型在 fref/2 以上是镜像,没有意义"。
+  那是 pll_simulator#94 之前的模型的性质;现在以 fref 为周期的那一份单独叫 `pn_sampled`,本库只在"逐周期曲线已经带了什么"这件事上用它(`LOProfile.in_record`)。拍频音的相干部分是 exp(−σ²/2),
   σ² 积到全接收带宽 —— 这一项(`pn_carrier_loss_db`)进了统计引擎的"期望实测 SNR"。
 
 ## 教训

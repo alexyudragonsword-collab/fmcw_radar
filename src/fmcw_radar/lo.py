@@ -101,7 +101,7 @@ def dither_freq_dev_rms_hz(cfg: RadarConfig) -> float:
 
 def _dither_mod_psd(cfg: RadarConfig, pll: ADPLL, f: np.ndarray) -> np.ndarray | None:
     """The subtractive dither's residual under the chirp [rad^2/Hz at the DCO]
-    on ``f`` (at or below fref / 2), or None with the dither off: the TDC
+    on ``f`` (the continuous-time output, at any offset), or None with the dither off: the TDC
     reads against the nominal DCO period while the ramp holds the DCO off
     it, an error the dither turns from a pattern every ramp repeats into
     noise (pll_simulator#80; 19.5 dB under the quantisation for a 12.2 ps
@@ -209,8 +209,9 @@ class LOProfile:
         """The profile less what the loop's reference-rate record already is
         once its samples are joined by straight lines: what the DCO does
         between two reference instants, which no record taken at them holds
-        (a white floor in band, 3.3 times the DCO's walk at fref; the DCO
-        alone far out).  It is what is left to synthesise beside a
+        (a white floor well inside the loop's bandwidth, 3.3 times the DCO's
+        walk at fref, 42 dB under the default profile at 1 MHz; the DCO alone
+        far out).  It is what is left to synthesise beside a
         cycle-accurate chirp curve run with its noise on."""
         if self.in_record is None:
             raise ValueError("the profile does not say what the reference-rate record holds of it")

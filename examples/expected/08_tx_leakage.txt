@@ -32,10 +32,10 @@ leakage budget (TX 12 dBm backed off 1.5 dB, isolation 20 dB (source: spec), ref
 time engine: clipped ADC samples and the target, with and without the high-pass, with and without blanking; the far floor relative to the target with the thermal noise on (what a frame sees) and off (what the transient alone leaves)
   high-pass                        | blank [us] | clipped [%] | after blanking [%] | floor 2-4 m rel. target, noise on / off [dB] | target found | at [m] | level rel. map peak [dB]
   none                             |        0.0 |      100.00 |             100.00 |                   -2.0 /   -0.8         | yes |  5.106 | -87.7
-  1st order 200 kHz                |        0.0 |        3.10 |               3.10 |                  -21.9 /  -30.8         | yes |  5.003 | -69.0
+  1st order 200 kHz                |        0.0 |        3.10 |               3.10 |                  -21.8 /  -30.8         | yes |  5.003 | -69.0
   2nd order 200 kHz                |        0.0 |        3.60 |               3.60 |                  -19.6 /  -23.7         | yes |  5.003 | -39.9
   2nd order 50 kHz                 |        0.0 |       15.40 |              15.40 |                  -15.8 /  -14.8         | yes |  5.003 | -63.9
   1st order 200 kHz, blanked       |        4.3 |        3.10 |               0.10 |                  -21.5 /  -32.0         | yes |  5.003 | -69.0
-  2nd order 200 kHz, blanked       |        4.8 |        3.60 |               0.10 |                  -20.9 /  -33.8         | yes |  5.003 | -39.8
+  2nd order 200 kHz, blanked       |        4.8 |        3.60 |               0.10 |                  -20.9 /  -33.8         | yes |  5.003 | -39.7
   2nd order 50 kHz, blanked        |       21.5 |       15.40 |               0.10 |                  -20.5 /  -34.0         | yes |  5.003 | -63.7
   (reference, no leakage at all: floor -22.6 / -44.7 dB rel. the target, noise on / off. With the filter the clipped samples are the flyback transient at each chirp's start and the budget's recommended blank covers them; what remains after the blank is the chirp's last samples, where the engine's circular IF filter rings the next step back)

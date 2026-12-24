@@ -8,8 +8,9 @@ every CI run.  Code outside this tree imports only through
 
 Pins
 ----
-* ``polartx/`` -- polar_tx @ ``48b7f41be483591cab219a66e62554a51a875b87``
-  (its ``main``), the chirp generator's parts only:
+* ``polartx/`` -- polar_tx @ ``bc186403bb78fcb0ee46eaf85e550927ec1abb3d``
+  (polar_tx#39; its ``main`` has moved on since without touching these files),
+  the chirp generator's parts only:
 
   - ``phasemod/base.py``, ``phasemod/adpll_tp.py`` -- the two-point ADPLL
     phase modulator (``ADPLLTwoPoint``: linearised ``response`` engine and the
@@ -18,9 +19,14 @@ Pins
   - ``cal/twopoint.py`` -- the offline least-squares direct-path gain
     estimator;
   - ``vendor/pllsim/`` -- polar_tx's own vendored subset of pll_simulator
-    (all of it at pll_simulator @ 3d8611f since polar_tx 48b7f41, which brings the
+    (all of it at pll_simulator @ 59c3adf since polar_tx bc18640, fmcw_radar 0.2.46:
+    ``analyze()`` reports the output's continuous-time phase in ``pn_breakdown``
+    and the phase at the reference instants in the new ``pn_sampled``,
+    pll_simulator#94 -- the one re-pin so far that moved this library's numbers,
+    because ``lo.py`` reads the budget; bc64cb2 at polar_tx b174c44 between the
+    two, which moved none; 3d8611f at polar_tx 48b7f41 before, which brought the
     subtractive TDC dither of pll_simulator#80: ``TDCConfig.dither_lsb``, off by
-    default; 5564c64 at polar_tx b007e60 before; ``arch/adpll.py`` carries
+    default; 5564c64 at polar_tx b007e60 before that; ``arch/adpll.py`` carries
     polar_tx's two-point extension, the direct point and the dp_cal hook).  The
     nested files keep
     polar_tx's ``# Vendored from pll_simulator@...`` headers UNDER ours, so the
@@ -49,8 +55,9 @@ Pins
   ``configs/radar_60g_x10lo.yaml`` (a YAML file carries the same attribution
   header in its ``#`` comments and is compared byte for byte like a module).
 
-* ``spec_sources/`` -- spec_sources @ ``7340e8eab1b32c35023e19c82a7e49b6e3aa05ff``
-  (its ``main``, spec_sources#70), the siblings' shared table of outside numbers:
+* ``spec_sources/`` -- spec_sources @ ``852c41c2aec10ee1f2165bd73ee54359bbce303f``
+  (its ``main``, spec_sources#80: fifteen more entries in ``radar_targets.yaml`` for
+  jcas60, none of them read here), the siblings' shared table of outside numbers:
 
   - ``reader.py`` (``ref()`` / ``value()`` / ``survey()``, lookup only),
   - ``data/frontend60.yaml`` (the 60 GHz radar chip's figures and Figure 7-2,
