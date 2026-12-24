@@ -5,7 +5,7 @@ summary: "里程碑 2 的知识:TDM-MIMO 虚拟阵列测角(位置之和、u 格
 tags: [mimo, tdm, dbf, coupling, array_tx, leakage, hpf, cfar, multi-target]
 contains: [decision, lesson, experience]
 created: "2026-11-07"
-updated: "2026-12-05"
+updated: "2026-12-24"
 related: [architecture-invariants, range-correlation]
 authoring_mode: ai_generated
 ---
@@ -30,6 +30,9 @@ authoring_mode: ai_generated
   留 **−1.48°** 的系统偏差(界 0.023°)。改为在目标距离格上取相邻同 TX chirp 的相位推进(`doppler_fine_hz`,TX × RX 平均,单音的 ML 估计),
   偏差降到 +0.014°,RMS 0.050°(6 个 seed × 8 chirp;界 0.023°)。
   **更正(0.2.2)**:当时写的"剩下的是 ADC 量化与多普勒估计本身的噪声"是错的,见下一节;6 个 seed 的 RMS 本身只准到 ±29 %。
+- **TDM 下每格的相噪底按一个发射机分到的 chirp 数算(0.2.47,contains:pitfall)**:一次多普勒 FFT 只有 n_chirps / n_tx 个 chirp,相干增益少 10 log n_tx;热噪声那一侧一直是这么算的,
+  LO 噪声那一侧(`rd_cell_pn_offset_db`)用了整帧的数,2 发时每格相噪底低 3.01 dB。热噪声主导时看不出来;2×4、角反射器满功率:全图口径 SNR 统计比时域高 3.07 dB,改后 0.14 dB
+  (`tests/test_lo_pattern.py::test_under_tdm_a_doppler_fft_has_one_transmitters_chirps`,`cairn/range-correlation.md`)。
 
 > **0.2.20:默认发射机回退 8 dB**(EIRP 到规管上限 14 dBm,`cairn/regulatory-compliance.md`)。**本文各节的数是满功率(`frontend.tx_backoff_db: 0`)下量的**,机制测试也在满功率上跑;
 > 默认配置上对应的数(示例 07 / 08):每元格点 SNR 39.3 → 31.3 dB,界 0.023° → 0.058°,期望散布 0.041° → 0.103°(四个因子不变),时域 32 个 seed:无耦合补偿后 +0.022° / 0.110°、
@@ -122,10 +125,12 @@ authoring_mode: ai_generated
     2 MHz 2 阶下 0.32 m 那个两引擎都检不出了(统计每帧 4.00 → 3.00 个,时域那一处的检出格没了)。
     **更正(0.2.25 那条"检出数按本地 SNR 算,一阶上不受影响")**:只对比截止远的鬼目标成立;近处的会掉进量化噪声,上面这个例子就少一个。
   - **目标旁边的相噪底不是全图平均(0.2.31,contains:pitfall)**:range correlation 把靠近拍频的 LO 噪声抵消了,目标左右 4–20 格的相噪底比全图平均低 15 dB
-    (默认配置每格 −80.4 对 −65.0 dBc)。`snr_cell_local_db` 原来在热底上加的是全图平均(0.2.25 起),在热噪声主导的场景里看不出来(默认配置差 0.03 dB),
+    (默认配置每格 −80.4 对 −65.0 dBc;0.2.47 起是 −81.8 对 −66.4:只算随 chirp 变的那部分、对着图上的峰,`cairn/range-correlation.md`)。`snr_cell_local_db` 原来在热底上加的是全图平均(0.2.25 起),在热噪声主导的场景里看不出来(默认配置差 0.03 dB),
     LO 噪声主导时差很多:角反射器满功率下统计 61.9 dB、时域读 75.1 dB,**差 13 dB**;改成目标邻域自己的相噪底(`pn_floor_local_cell`,与时域引擎读本地噪底的那些格一致)后 74.4 对 75.1。
     反过来,鬼目标脚下的噪底是目标的相噪边带在鬼目标那个偏移处的电平(几米外就回到全图水平),不是目标旁边那个低的:`floor_dbc` = 目标自己的底挪到鬼目标的拍频 + 那里的相噪边带。
     同一场景统计 −61.9 dBc 对时域图 −64.2;**统计侧相噪底比时域图高 1.6–2.7 dB,开不开高通都一样**,不是这次改出来的(ROADMAP P2 #6)。
+    **0.2.47 查清并改了**:多出来的是量化里逐 chirp 重复的那一份(这个场景抖动为 0,占 0.72),它就是这些鬼目标本身,不该再算进它们脚下的底;现在统计 −63.9 … −62.9 dBc,与时域图差 −0.2 … +0.4 dB,
+    目标每 look 75.2 对 75.0(`cairn/range-correlation.md`"图上每格的相噪底")。
   - **本节下面线性接收机的时域数重跑过了(0.2.31;0.2.25 起标着"没有重跑")**。滤波器挪到波形采样率之后:
     有出处电平(−8 dBm):2 阶 200 kHz 削波 4.1 %(原 4.1)、2 阶 50 kHz 17.3 %(17.3)、1 阶 200 kHz 77.9 %(78)、blank 3.8 µs 后 74.1 %(74)、1 阶 240 kHz 9.6 %(9);
     削波段 2 / 3 阶 3.9 / 5.3 µs(3.9 / 5.3)、1 阶 280 kHz 2.7 µs(2.7);blank 后每 chirp 仍是第 995、996、999 三个样本,0.3 %;
