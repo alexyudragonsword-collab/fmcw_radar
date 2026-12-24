@@ -324,13 +324,27 @@ def noisy_chirp(cfg: RadarConfig, seed: int | None = None, n_chirps: int | None 
     seed = cfg.sim.seed if seed is None else seed
     n = cfg.time_chirps() if n_chirps is None else n_chirps
     key = (cfg.band, cfg.chirp.duration_s, cfg.chirp.idle_s, cfg.lo, int(seed), int(n))
+    return _kept(key, lambda: ChirpEngine(cfg).run(noise=True, seed=seed, n_chirps=n))
+
+
+def quiet_chirp(cfg: RadarConfig, n_chirps: int | None = None) -> ChirpResult:
+    """The chirp train with the loop's noise sources off -- the curve that
+    stands beside a noise file -- kept like ``noisy_chirp``'s runs: the
+    statistical engine reads the frame's ramps of it for the share of the
+    quantisation that repeats (0.2.47), on every run of a sweep."""
+    n = cfg.time_chirps() if n_chirps is None else n_chirps
+    key = ("quiet", cfg.band, cfg.chirp.duration_s, cfg.chirp.idle_s, cfg.lo, int(cfg.sim.seed), int(n))
+    return _kept(key, lambda: ChirpEngine(cfg).run(noise=False, n_chirps=n))
+
+
+def _kept(key, make) -> ChirpResult:
     hit = _NOISY_CACHE.get(key)
     if hit is None:
-        hit = ChirpEngine(cfg).run(noise=True, seed=seed, n_chirps=n)
+        hit = make()
         if len(_NOISY_CACHE) >= 4:
             _NOISY_CACHE.pop(next(iter(_NOISY_CACHE)))
         _NOISY_CACHE[key] = hit
     return hit
 
 
-__all__ = ["ChirpEngine", "ChirpResult", "command_train", "noisy_chirp", "quadratic_reference", "ui_per_ref_cycle_p99"]
+__all__ = ["ChirpEngine", "ChirpResult", "command_train", "noisy_chirp", "quadratic_reference", "quiet_chirp", "ui_per_ref_cycle_p99"]
