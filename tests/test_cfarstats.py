@@ -291,7 +291,8 @@ def test_ghost_targets_enter_the_false_alarm_account():
     37 dB under the target, and under the human at 5 m (32 chirps) with the
     transmitter at full power into 10 dBi a channel (the sub-array,
     conftest.SUBARRAY: the levels of 0.2.12) a frame holds 1.35 of them, two
-    in view, on the time engine's map too.  Backed off 8 dB to the limit, as
+    in view at Pd 0.49 and 0.46, and the time engine's frames show them as
+    often (6 of 12 looks over six seeds).  Backed off 8 dB to the limit, as
     that radar has to be, the spurs are where they were relative to the
     target and 8 dB closer to the noise: 0.02 a frame.  The default since
     0.2.37 -- one element's 3.5 dBi a channel, the same EIRP -- has the
@@ -317,8 +318,15 @@ def test_ghost_targets_enter_the_false_alarm_account():
     assert all(-40.0 < g["level_dbc"] < -37.0 for g in human["ghosts"][:3])
     seen = [g for g in human["ghosts"] if g["in_view"] and g["pd"] > 0.4]
     assert len(seen) == 2
-    d = np.array(run_time(base).cfar_detections)
-    assert all(np.any(np.abs(d[:, 1] - g["range_m"]) < 1.5 * base.range_resolution_m) for g in seen)
+    # on the time engine's map too: each is there in about half the frames (Pd 0.49 and 0.46), so count frames.
+    # Until 0.2.45 this asked one frame to hold both, which the default seed's frame happened to (a chance of 0.22:
+    # 0.2.46 changed what the time engine synthesises beside the chirp curve, the frame's noise with it, and it did not).
+    assert all(0.4 < g["pd"] < 0.55 for g in seen)
+    hits = 0
+    for seed in range(1, 7):
+        d = np.array(run_time(base, seed=seed).cfar_detections)
+        hits += sum(bool(np.any(np.abs(d[:, 1] - g["range_m"]) < 1.5 * base.range_resolution_m)) for g in seen)
+    assert 2 <= hits <= 10, hits                    # 12 looks at 0.47: 5.7 expected, outside 2 ... 10 once in 150 (measured 6)
     assert human["cfar_loss_db"] == pytest.approx(human["snr_pd90_db"] - snr_for_pd(0.9, 1e-4)) and 0.2 < human["cfar_loss_db"] < 1.0
     fine = run_statistical(apply_overrides(base, {"lo.tdc_res_s": 5e-12})).cfar
     assert fine["ghost_detections_per_frame"] < 0.01 and all(g["level_dbc"] < -52.0 for g in fine["ghosts"])

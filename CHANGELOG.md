@@ -4,6 +4,38 @@
 
 ---
 
+## [0.2.46] — 2026-12-24 — 重新 pin polar_tx(pllsim 的 analyze() 改成连续时间输出):LO 谱整条读它,去掉 fref/2 的拼接;导出的剖面写整条
+
+- **起因**(fmcw_radar#68,polar_tx 开的):polar_tx `bc18640` 把内嵌的 pllsim 换到 `59c3adf`(pll_simulator#94)。采样环路有两份谱:`analyze().pn_breakdown` 改成**输出的连续时间相位**
+  (经调谐字的项带保持一个参考周期的 sinc⁴),新增 `pn_sampled` 是**参考时刻上的记录**(以 fref 为周期)。本库的 `lo.py` 一直读 `pn_breakdown`,所以这是第一次动数的重新 pin。
+- **pin**:polar_tx `48b7f41` → `bc18640`(26 个文件,24 个正文变了);spec_sources `7340e8e` → `852c41c`(它的 #80:`radar_targets.yaml` 末尾多 15 条,本库不读;指纹不动)。
+  分两步量过:只到 polar_tx 的上一个 pin `b174c44`,指纹 3846 个值逐位相同;到 `bc18640`,459 个动(polar_tx 在副本上量的是 451,多出的 8 个是 `snr_pd90_*` 的末位)。
+- **LO 谱(`LOProfile.from_config`)整条是连续时间输出**,不再"fref/2 以下用 analyze()、以上只有 DCO"。那个拼接是为了绕开旧模型在 fref 处重复的带内平台(`source: assumed`),拼接点上有 9.1 dB 的台阶。
+  现在 fref/2 以上是 DCO 加上保持着的校正放回去的部分:0.6 fref 处比只有 DCO 高 2.4 dB,1.5 fref 处 0.35 dB,10 fref 以上相等。
+- **时域引擎的分工**:噪声关的曲线仍然扣 `pn_breakdown` 的 `tdc_quant` + `dco_quant`,**量过是对的,代码没改**——时域引擎用直线把参考网格上的曲线连起来,连起来的谱就是连续时间那一份
+  (25–150 MHz 七个偏移差 ≤ 0.8 dB;对 `pn_sampled` 在 40 / 45 MHz 差 4.5 / 5.8 dB)。噪声开的曲线改了:它是参考时刻上的记录,新的 `LOProfile.in_record` 记下剖面里它已经带的部分,
+  `beyond_record()` 是要合成的——DCO 在两个参考时刻之间做的事(带内一个白底,默认配置 1 MHz 处比剖面低 42 dB;远处就是 DCO)。原来是"曲线带到 fref/2、剖面合成 fref/2 以上"。
+- **`tools/export_lo_profile.py` 写整条**(462 点,并多写 `in_record_dbc_hz`)。原来止于 0.482 fref,读的人在文件以外按最后一点平举,比在线分析高 14.3 dB(fref 处)到 20.4 dB(10 fref 处):
+  同一台雷达走文件每 look SNR 低 1.65 dB(偏移 3 dB 的合成雷达 `profile_lo`:25.30 对在线 26.95)。重导后 26.84,只差那 3 dB 偏移该有的 0.12 dB。随包的 `adpll_15g_fingerprint.yaml` 重导了。
+- **别家的噪声文件 + 本库的发生器**:补进去的两个量化项原来只补到 fref/2,现在补在文件的整条网格上。
+- **数**(指纹 3846 个值里 581 个动,其中 40 个只动末位;chirp 曲线 310 个一个不动;没有新键):默认配置每 look SNR 36.576 → 36.586 dB(+0.010),LO 自身 319.45 → 319.32 mrad,
+  5 m 残余 83.97 → 83.85 mrad,相噪旁瓣 +0.1 / +0.5 / +5 m −0.20 / −0.07 / −0.005 dB,鬼目标每帧 0.00595 → 0.00597;"Pd 0.9 要 12.03 dB"、按 SNR 的距离 20.32 m 不动。
+  A 行那份(`radar_60g_subarray_g36_x10lo`):每 look +0.009 dB,鬼目标每帧 0.416 → 0.418,示例 00 末行 +0.12 → +0.11 dB(期望 42.81 → 42.82),其余不动。
+  去掉拼接本身对默认配置每 look SNR 是 −0.0005 dB;动的主要是换 pin(近端的保持因子)和时域引擎的实现(合成的部分变了,同一个 seed 的噪声就变了:`sweep_7g_blackman` 一帧检出 12 → 10)。
+  示例 00 / 01 / 04 / 05 / 07 / 08 的期望输出重新接受(都是末一两位);示例 02 只是换了时间那几个字的存法。
+- **`dco_quant` 的"白"假设在斜坡下成不成立**(polar_tx 没量、请本库看的):在本库的环路上不起作用——参考速率的记录里 fref/10 以上它只占 0.27 %(77 GHz 那份 0.39 %),上游的判据是 1/5。
+- **顺带修的两处测试**:(1) `test_ghost_targets_enter_the_false_alarm_account` 要求一帧里两个鬼目标都检出,它们各自 Pd 0.49 / 0.46,那是靠默认 seed 的运气(概率 0.22);时域引擎的实现一变就红了。
+  改成数 6 个 seed 的 12 次(量到 6 次,期望 5.7)。(2) `test_foreign_noise_file_gets_the_chirp_generators_quantisation_once` 用 `np.allclose` 比 1e-12 量级的数,默认的绝对容差 1e-8 什么都放过;改成 `atol=0`。
+  另:`tools/example_drift.py` 没有遮住 "[event, 0.20 s]" 这种时间,示例 02 每次换机器都报 4 行;补了一条规则。
+- 测试:新增 `test_profile_is_the_continuous_time_output_at_every_offset`、`test_profile_says_what_the_reference_rate_record_holds_of_it`、
+  `test_joined_by_straight_lines_the_noisy_curve_is_what_the_profile_says_the_record_holds`;改 6 条。
+  改坏检查 12 项逐项变红(恢复拼接 6 条红;剖面换成参考时刻的记录 13 条;记录不乘 sinc⁴ / 只乘 sinc² 各 3 条;`beyond_record` 不减 4 条;抖动残余漏出记录 1 条——第一次没红,那条断言太弱,加强后红;
+  时域引擎退回按 fref/2 分 1 条;别家文件的量化只补到 fref/2 1 条;文件的记录键不读 1 条;导出只到 fref/2 1 条;时间的遮法去掉 1 条;鬼目标计数换到没有鬼目标的 5 ps TDC 是 0 / 12)。
+  全套:手机版本(numpy 1.26.2 / scipy 1.8.1)539 通过、20 跳过;桌面 556 通过、1 跳过、2 红——红的是上面"顺带修的"第 (1) 条和示例 02 期望输出的存法,改后两条单独重跑通过,另重跑了受影响的文件(数见提交信息)。
+- 没验证的:fref/2 以上 DCO 那一项本库量不了(上游核过);array_tx 的 pin 没核对(ROADMAP 等上游 #4)。
+
+---
+
 ## [0.2.45] — 2026-12-23 — 修 0.2.44 引入的缺陷:很强的目标的 Pd 应当正好是 1,有四分之一的点是 1 − 4e-16(哪些点看机器)
 
 - **现象**:0.2.44 合并后,只改了 LOG 的记录分支上 CI 的 `test-android-versions` 红了一次(`test_guiutil.py::test_a_preview_is_the_linearised_engines_run_of_the_real_config[radar_60g_x10lo]`:

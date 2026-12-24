@@ -144,7 +144,10 @@ def test_profile_carries_what_the_subtraction_leaves(dith):
     far = prof.f_hz > 0.5 * dith.lo.fref_hz
     assert np.count_nonzero(far) > 100
     assert np.allclose(prof.components["tdc_dither_mod"][far] / prof.components["tdc_quant"][far], ratio, rtol=1e-9)
-    assert np.all(prof.in_record >= prof.components["tdc_dither_mod"] * (1.0 - 1e-9))
+    # ... all of it: what the record does not hold is the DCO between two instants, with the dither on as with it off
+    rec_dco = np.asarray(build_adpll(dith).analyze(prof.f_hz).pn_sampled["dco"]) * np.sinc(prof.f_hz / dith.lo.fref_hz) ** 4 * dith.lo_mult ** 2
+    assert np.allclose(prof.s_phi - prof.in_record, prof.components["dco"] - rec_dco, rtol=1e-6, atol=0.0)
+    assert np.all(prof.components["tdc_dither_mod"][:200] > 20.0 * (prof.s_phi - prof.in_record)[:200])       # 14.6 dB over it in band: left out, it would show
     rest = prof.without(*CURVE_TERMS)
     assert set(rest.components) == {"ref", "dco", "tdc_jitter"}
     eps = LOProfile.from_config(apply_overrides(dith, {"lo.tdc_dither_gain_error": 0.1}))

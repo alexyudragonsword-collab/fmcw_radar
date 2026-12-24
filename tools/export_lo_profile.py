@@ -36,7 +36,7 @@ def main(argv=None) -> int:
     cfg = load_config(args.config)
     # the live profile, the TDC-jitter term included, referred back to the DCO, on the whole of its grid.
     # (Until 0.2.45 the file stopped at fref / 2 and a reader held its last point flat beyond: a plateau
-    # 9 dB over the live profile at fref and 15 dB at 10 fref, which no reader's floor rule made good.)
+    # 14.3 dB over the live profile at fref and 20.4 dB at 10 fref, which no reader's floor rule made good.)
     prof = LOProfile.from_config(cfg)
     keep = np.ones(prof.f_hz.size, dtype=bool)
     s = prof.s_phi[keep] / (cfg.lo_mult ** 2)

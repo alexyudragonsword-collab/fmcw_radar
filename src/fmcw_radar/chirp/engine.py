@@ -315,7 +315,7 @@ _NOISY_CACHE: dict = {}
 
 def noisy_chirp(cfg: RadarConfig, seed: int | None = None, n_chirps: int | None = None) -> ChirpResult:
     """The chirp train with the loop's noise sources on, seeded: the LO as
-    the cycle-accurate loop makes it (its noise up to fref / 2, the TDC's
+    the cycle-accurate loop makes it (its noise as the reference-rate record holds it, the TDC's
     jitter dithering its quantisation).  The last few runs are kept, keyed by
     everything the LO and the ramp depend on, so the statistical engine's
     spur search and the time engine's frame share one run."""
