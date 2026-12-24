@@ -165,15 +165,16 @@ class ChirpResult:
                 "settle_band_hz": float(band), "flyback_step_hz": float(step)}
 
 
-def command_train(cfg: RadarConfig) -> tuple[np.ndarray, int, int]:
-    """The DCO frequency command of the whole frame on the reference grid:
-    ``n_chirps`` sawtooth ramps of ``n_ramp`` cycles from ``-B/2N`` to
-    ``+B/2N`` with ``n_idle`` cycles at the start frequency between them."""
+def command_train(cfg: RadarConfig, n_chirps: int | None = None) -> tuple[np.ndarray, int, int]:
+    """The DCO frequency command of a train on the reference grid:
+    ``n_chirps`` (the frame's when ``None``) sawtooth ramps of ``n_ramp``
+    cycles from ``-B/2N`` to ``+B/2N`` with ``n_idle`` cycles at the start
+    frequency between them."""
     n_ramp, n_idle = cfg.n_ref_cycles, cfg.n_idle_cycles
     dev = cfg.dco_sweep_hz
     ramp = -0.5 * dev + dev * np.arange(n_ramp) / n_ramp
     one = np.concatenate([ramp, np.full(n_idle, -0.5 * dev)])
-    return np.tile(one, cfg.chirp.n_chirps), n_ramp, n_idle
+    return np.tile(one, cfg.chirp.n_chirps if n_chirps is None else n_chirps), n_ramp, n_idle
 
 
 def ui_per_ref_cycle_p99(f_cmd_dco: np.ndarray, fref: float) -> float:
@@ -187,8 +188,8 @@ def quadratic_reference(cfg: RadarConfig, rms_hz: float, n_chirps: int | None = 
     """A *reference group* (invariant #4 forbids it as a model): the frequency
     error ``a (t/T - 1/2)^2`` with its mean removed, scaled to ``rms_hz`` at
     the DCO, repeated on every ramp."""
-    f_cmd, n_ramp, n_idle = command_train(cfg)
     nc = cfg.chirp.n_chirps if n_chirps is None else n_chirps
+    f_cmd, n_ramp, n_idle = command_train(cfg, nc)
     x = (np.arange(n_ramp) + 0.5) / n_ramp - 0.5
     q = x * x - np.mean(x * x)
     q = q / np.std(q) * rms_hz
@@ -209,8 +210,9 @@ class ChirpEngine:
         cfg = self.cfg
         seed = cfg.sim.seed if seed is None else seed
         nc = cfg.chirp.n_chirps if n_chirps is None else n_chirps
-        f_cmd, n_ramp, n_idle = command_train(cfg)
-        f_cmd = f_cmd[:nc * (n_ramp + n_idle)]
+        # as many ramps as asked for: more than the frame's is a caller's choice (the spur search wants five at least),
+        # and until 0.2.47 the train stopped at the frame's while the result still said ``nc``
+        f_cmd, n_ramp, n_idle = command_train(cfg, nc)
         ui99 = ui_per_ref_cycle_p99(f_cmd, cfg.lo.fref_hz)
         t0 = time.time()
         if cfg.lo.engine == "ideal":
