@@ -1,4 +1,4 @@
-# Vendored from spec_sources@7340e8eab1b32c35023e19c82a7e49b6e3aa05ff: src/spec_sources/data/frontend60.yaml
+# Vendored from spec_sources@852c41c2aec10ee1f2165bd73ee54359bbce303f: src/spec_sources/data/frontend60.yaml
 # Adapted-copy policy: see src/fmcw_radar/vendor/__init__.py
 # frontend60 —— 60 GHz 收发前端的测量值：接收机（通信 / 雷达）、收发隔离、封装内天线。
 #

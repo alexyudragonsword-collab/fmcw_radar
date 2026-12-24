@@ -139,7 +139,12 @@ def test_profile_carries_what_the_subtraction_leaves(dith):
     f_dco, t_res = dith.dco_center_hz, dith.lo_value("tdc_res_s")[0]
     assert ratio == pytest.approx((dev / f_dco) ** 2 * (1.0 + 1.0 / (t_res * f_dco) ** 2), rel=0.02)
     assert 10.0 * np.log10(ratio) == pytest.approx(-25.6, abs=0.2)
-    assert np.all(prof.components["tdc_dither_mod"][prof.f_hz > 0.5 * dith.lo.fref_hz] == 0.0)
+    # it reaches the output through the tuning word, as the quantisation does: the same share of it at every offset,
+    # above fref / 2 too (until 0.2.45 the profile's terms stopped there), and all of it in the joined record
+    far = prof.f_hz > 0.5 * dith.lo.fref_hz
+    assert np.count_nonzero(far) > 100
+    assert np.allclose(prof.components["tdc_dither_mod"][far] / prof.components["tdc_quant"][far], ratio, rtol=1e-9)
+    assert np.all(prof.in_record >= prof.components["tdc_dither_mod"] * (1.0 - 1e-9))
     rest = prof.without(*CURVE_TERMS)
     assert set(rest.components) == {"ref", "dco", "tdc_jitter"}
     eps = LOProfile.from_config(apply_overrides(dith, {"lo.tdc_dither_gain_error": 0.1}))

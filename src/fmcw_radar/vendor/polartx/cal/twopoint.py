@@ -1,4 +1,4 @@
-# Vendored from polar_tx@48b7f41be483591cab219a66e62554a51a875b87: src/polartx/cal/twopoint.py
+# Vendored from polar_tx@bc186403bb78fcb0ee46eaf85e550927ec1abb3d: src/polartx/cal/twopoint.py
 # Adapted-copy policy: see src/fmcw_radar/vendor/__init__.py
 """Two-point (direct-path) gain calibration — offline estimator.
 

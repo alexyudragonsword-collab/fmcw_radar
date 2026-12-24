@@ -30,6 +30,7 @@ from .vendor.polartx.vendor.pllsim.arch.adpll import ADPLL, ADPLLConfig, DLFConf
 from .vendor.polartx.vendor.pllsim.blocks.oscillator import OscConfig
 from .vendor.polartx.vendor.pllsim.blocks.tdc import TDCConfig
 from .vendor.polartx.vendor.pllsim.core.boundaries import tdc_dead_zone
+from .vendor.polartx.vendor.pllsim.core.freqresp import default_grid
 from .vendor.polartx.vendor.pllsim.core.tdcspurs import code_span
 from .vendor.polartx.vendor.pllsim.synth import design_adpll_dlf
 
@@ -175,8 +176,12 @@ class LOProfile:
     LO's noise with the chirp engine without counting anything twice: the
     cycle-accurate error curve already *is* the TDC's and the DCO's
     quantisation (``without("tdc_quant", "dco_quant")`` is what is left to
-    synthesise), and with the loop's noise sources on it is everything the
-    loop does up to fref / 2 (``above(fref / 2)`` is what is left)."""
+    synthesise), and with the loop's noise sources on it is the loop's
+    record at the reference instants, which the time engine joins by
+    straight lines: ``in_record`` is the part of the profile that is, and
+    ``beyond_record()`` what is left -- what the DCO does between two
+    instants.  The profile itself is the output's continuous-time phase at
+    every offset (pll_simulator#94), not that record."""
 
     f_hz: np.ndarray
     s_phi: np.ndarray                   # rad^2/Hz, double-sideband, at the carrier
@@ -186,6 +191,7 @@ class LOProfile:
     spurs: tuple[tuple[float, float], ...] = ()
     components: dict | None = None      # name -> rad^2/Hz on f_hz, summing to s_phi
     notes: tuple[str, ...] = ()         # the loop's own analysis notes, verbatim (none for a profile read from a file)
+    in_record: np.ndarray | None = None  # rad^2/Hz on f_hz: the part of s_phi the loop's reference-rate record is, joined by straight lines
 
     def without(self, *names: str) -> "LOProfile":
         """The profile less the named sources (those it does not have are
@@ -198,6 +204,19 @@ class LOProfile:
         s = np.maximum(self.s_phi - sum(self.components[k] for k in drop), 1e-300)
         rest = {k: v for k, v in self.components.items() if k not in drop}
         return LOProfile(self.f_hz, s, self.carrier_hz, self.mult, f"{self.source}; less {', '.join(drop)}", self.spurs, rest, self.notes)
+
+    def beyond_record(self) -> "LOProfile":
+        """The profile less what the loop's reference-rate record already is
+        once its samples are joined by straight lines: what the DCO does
+        between two reference instants, which no record taken at them holds
+        (a white floor in band, 3.3 times the DCO's walk at fref; the DCO
+        alone far out).  It is what is left to synthesise beside a
+        cycle-accurate chirp curve run with its noise on."""
+        if self.in_record is None:
+            raise ValueError("the profile does not say what the reference-rate record holds of it")
+        s = np.maximum(self.s_phi - self.in_record, 1e-300)
+        return LOProfile(self.f_hz, s, self.carrier_hz, self.mult, f"{self.source}; less the reference-rate record",
+                         self.spurs, None, self.notes)
 
     def above(self, f_split_hz: float) -> "LOProfile":
         """The profile above ``f_split_hz`` only (nothing below it)."""
@@ -218,28 +237,36 @@ class LOProfile:
         n = cfg.lo_mult
         if cfg.lo.profile is None:
             pll = build_adpll(cfg)
-            ana = pll.analyze()
-            # the sampled loop's response is periodic in fref: above fref / 2
-            # the linear model repeats its images (the quantisation noise
-            # folds back) and means nothing there (polar_tx integrates to
-            # fref / 2).  Beyond it the loop does nothing to the DCO (its
-            # error function is 1), so the LO is the DCO alone: Leeson's
-            # 1/f^2 down to the DCO's floor, out to the waveform's Nyquist.
-            f = np.asarray(ana.f, dtype=float)
-            keep = f <= 0.5 * cfg.lo.fref_hz
-            far = np.geomspace(0.5 * cfg.lo.fref_hz * 1.0001, 100.0 * cfg.band.sweep_hz, 120)
-            s_far = np.asarray(pll.cfg.osc.leeson("dco").psd(far), dtype=float)
-            s = np.concatenate([np.asarray(ana.pn_breakdown["total"], dtype=float)[keep], s_far]) * n * n
-            comp = {k: np.concatenate([np.asarray(v, dtype=float)[keep], s_far if k == "dco" else np.zeros(far.size)]) * n * n
-                    for k, v in ana.pn_breakdown.items() if k != "total"}
-            mod = _dither_mod_psd(cfg, pll, f[keep])
+            # the loop is a sampled system with two spectra (pll_simulator#94): ``pn_breakdown`` is the
+            # output's continuous-time phase, at every offset -- what a mixer sees, and what this profile
+            # is; ``pn_sampled`` is the phase at the reference instants, periodic in fref.  Until 0.2.45
+            # this profile was the first up to fref / 2 and the DCO alone above it, a splice the model
+            # no longer needs: above fref / 2 it is the DCO with what the held correction takes back
+            # and puts in (2.4 dB over the DCO alone at 0.6 fref, 0.35 dB at 1.5 fref), out to the
+            # waveform's Nyquist.  The grid is the one the splice had.
+            f0 = np.asarray(default_grid(1e2, 1e9), dtype=float)
+            f = np.concatenate([f0[f0 <= 0.5 * cfg.lo.fref_hz],
+                                np.geomspace(0.5 * cfg.lo.fref_hz * 1.0001, 100.0 * cfg.band.sweep_hz, 120)])
+            ana = pll.analyze(f)
+            s = np.asarray(ana.pn_breakdown["total"], dtype=float) * n * n
+            comp = {k: np.asarray(v, dtype=float) * n * n for k, v in ana.pn_breakdown.items() if k != "total"}
+            # what the reference-rate record holds of it once its samples are joined by straight lines
+            # (the time engine's reading of the chirp curve): the record's own spectrum times sinc^4,
+            # which is every term that reaches the output through the tuning word, whole, and the DCO's
+            # less what it does between two instants
+            join = np.sinc(f / cfg.lo.fref_hz) ** 4
+            rec = np.where(join > 0.0, np.asarray(ana.pn_sampled["total"], dtype=float), 0.0) * join * n * n
+            mod = _dither_mod_psd(cfg, pll, f)
             if mod is not None:
                 # analyze() does not see the chirp: the dither's residual under it is the loop's own method
-                comp["tdc_dither_mod"] = np.concatenate([mod, np.zeros(far.size)]) * n * n
+                # (it reaches the output through the word: the joined record holds all of it)
+                comp["tdc_dither_mod"] = mod * n * n
                 s = s + comp["tdc_dither_mod"]
-            return cls(np.concatenate([f[keep], far]), s, cfg.band.center_hz, n,
-                       f"vendored ADPLL analyze() at {cfg.dco_center_hz / 1e9:.4g} GHz x{n}, the DCO alone above "
-                       f"fref/2 (source: assumed)", components=comp, notes=tuple(str(x) for x in ana.notes))
+                rec = rec + comp["tdc_dither_mod"]
+            return cls(f, s, cfg.band.center_hz, n,
+                       f"vendored ADPLL analyze() at {cfg.dco_center_hz / 1e9:.4g} GHz x{n}, the continuous-time output "
+                       f"(source: assumed)", components=comp, notes=tuple(str(x) for x in ana.notes),
+                       in_record=np.minimum(rec, s))
         import yaml
 
         p = resolve_data_file(cfg.lo.profile)
@@ -276,25 +303,29 @@ class LOProfile:
             # file knows nothing of it: it is added here once, as the same two terms the live analysis has,
             # so both engines count it and neither counts it twice (the time engine takes it back out of
             # what it synthesises, because the curve already is it)
+            # (the continuous-time terms, at every offset of the file: the curve joined by straight lines
+            # is them above fref / 2 too -- until 0.2.45 they stopped there)
             pll = build_adpll(cfg)
-            below = f <= 0.5 * cfg.lo.fref_hz
-            bd = pll.analyze(f[below]).pn_breakdown
+            bd = pll.analyze(f).pn_breakdown
             comp = {"file": s}
             for name in ("tdc_quant", "dco_quant", "tdc_dither_gain"):
                 if name in bd:
-                    q = np.zeros_like(s)
-                    q[below] = np.asarray(bd[name], dtype=float) * n * n
-                    comp[name] = q
-            mod = _dither_mod_psd(cfg, pll, f[below])
+                    comp[name] = np.asarray(bd[name], dtype=float) * n * n
+            mod = _dither_mod_psd(cfg, pll, f)
             if mod is not None:
-                q = np.zeros_like(s)
-                q[below] = mod * n * n
-                comp["tdc_dither_mod"] = q
+                comp["tdc_dither_mod"] = mod * n * n
             s = sum(comp.values())
             source += "; plus the chirp generator's TDC and DCO quantisation (the vendored ADPLL's analyze())"
             notes = ("The noise is a file's, the chirp is this library's two-point ADPLL's: the generator's TDC and DCO "
                      "quantisation is added to the file's profile (the cycle-accurate chirp curve carries it, the file does not).",)
-        return cls(f, s, cfg.band.center_hz, n, source, spurs, comp, notes)
+        rec = None
+        if d.get("in_record_dbc_hz") is not None:
+            rec = 2.0 * 10.0 ** ((np.asarray(d["in_record_dbc_hz"], dtype=float) + cfg.lo.profile_shift_db) / 10.0) * scale
+            if rec.shape != f.shape:
+                raise ValueError(f"{p}: in_record_dbc_hz must be on the f_hz grid")
+            if np.any(rec > s * (1.0 + 1e-6)):
+                raise ValueError(f"{p}: in_record_dbc_hz is above l_dbc_hz")
+        return cls(f, s, cfg.band.center_hz, n, source, spurs, comp, notes, rec)
 
     def psd(self, f) -> np.ndarray:
         """S_phi(f) [rad^2/Hz, DSB] at the carrier on any grid."""

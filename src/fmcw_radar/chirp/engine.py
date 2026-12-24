@@ -130,7 +130,8 @@ class ChirpResult:
     def lo_noise_in_curve(self) -> str:
         """What of the LO's noise the error curve already is, so the time
         engine does not synthesise it again from the profile: ``all`` the
-        loop does up to fref / 2 (cycle-accurate engine, noise on),
+        loop does as its record at the reference instants holds it
+        (cycle-accurate engine, noise on: ``LOProfile.in_record``),
         ``quantisation`` (cycle-accurate engine, noise off: the TDC's and
         the DCO's quantisation as the deterministic pattern they are on a
         ramp -- or, with the subtractive TDC dither on, as the noise the

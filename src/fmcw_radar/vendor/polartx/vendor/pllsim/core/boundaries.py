@@ -1,6 +1,6 @@
-# Vendored from polar_tx@48b7f41be483591cab219a66e62554a51a875b87: src/polartx/vendor/pllsim/core/boundaries.py
+# Vendored from polar_tx@bc186403bb78fcb0ee46eaf85e550927ec1abb3d: src/polartx/vendor/pllsim/core/boundaries.py
 # Adapted-copy policy: see src/fmcw_radar/vendor/__init__.py
-# Vendored from pll_simulator@3d8611f: src/pllsim/core/boundaries.py
+# Vendored from pll_simulator@59c3adf: src/pllsim/core/boundaries.py
 # Adapted-copy policy: see src/polartx/vendor/__init__.py
 """Where the two domains stop being comparable: the predicates, in one place.
 
@@ -64,7 +64,7 @@ SETTLE_FRAC = 0.25
 #: integration.  See ``tdc_modulation_repeats``.
 #:
 #: The threshold flags where the white-quantization assumption is
-#: unsupported, not a guaranteed error.  The stock adpll_100m_10g moved to
+#: unsupported, not a guaranteed error.  The stock adpll_100m_10p05g moved to
 #: integer-N sits at 0.20 bin and measures +0.3 dB (1.6M cycles, every
 #: decade 1 kHz-1 MHz within 0.6 dB), while the same loop with a 4x coarser
 #: TDC, 0.05 bin, reads +11 to +20 dB.  Dither alone does not predict the
@@ -184,6 +184,34 @@ def tuning_swing_exceeded(v_needed: float, v_min, v_max) -> bool:
     if v_min is not None or v_max is not None:
         return False
     return abs(v_needed) > TUNING_SWING_V
+
+
+#: analyze() treats a TDC gain error to first order: a sawtooth spur family
+#: through the detector's slope and a wrap-noise term at unit gain.  Checked
+#: against simulate() between the spur lines (adpll_100m_10p05g, three noise
+#: budgets, both signs, 1M cycles): within 0.7 dB up to |ge| = 0.1 (one point
+#: 1.1), 3-5 dB off at 0.2 where the wraps of the now-large deterministic
+#: sawtooth stop being rare events.
+TDC_GAIN_ERROR_LINEAR = 0.1
+
+
+def tdc_gain_error_beyond_model(fcw: float, gain_error: float) -> bool:
+    """A TDC gain error analyze() cannot describe: larger than the first-
+    order range, or any at all on an integer channel -- there the phase does
+    not sweep the period, the loop locks on the wrap itself, and the gain
+    error is a step in the detector at the lock point."""
+    if gain_error == 0.0:
+        return False
+    return abs(fcw - round(fcw)) < 1e-9 or abs(gain_error) > TDC_GAIN_ERROR_LINEAR
+
+
+def free_error_out_of_lock(f_free_error: float, lock_range_hz: float) -> bool:
+    """An injection-locked or edge-replacing multiplier asked to absorb a
+    free-running error beyond its realignment bound (ILCM: beta*fref/2;
+    MDLL, the beta = 1 limit: fref/2).  The per-cycle phase drift then
+    exceeds what one realignment removes and the locked-loop spur formula
+    stops describing anything."""
+    return abs(f_free_error) > lock_range_hz
 
 
 def conditionally_stable(n_crossings: int) -> bool:

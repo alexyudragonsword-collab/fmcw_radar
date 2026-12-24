@@ -34,10 +34,11 @@ def main(argv=None) -> int:
     import yaml
 
     cfg = load_config(args.config)
-    # the live profile, the TDC-jitter term included, referred back to the DCO; the loop's part only
-    # (above fref / 2 the live profile is the DCO alone, which a reader of the file gets from its own floor rule)
+    # the live profile, the TDC-jitter term included, referred back to the DCO, on the whole of its grid.
+    # (Until 0.2.45 the file stopped at fref / 2 and a reader held its last point flat beyond: a plateau
+    # 9 dB over the live profile at fref and 15 dB at 10 fref, which no reader's floor rule made good.)
     prof = LOProfile.from_config(cfg)
-    keep = prof.f_hz <= 0.5 * cfg.lo.fref_hz
+    keep = np.ones(prof.f_hz.size, dtype=bool)
     s = prof.s_phi[keep] / (cfg.lo_mult ** 2)
     data = {"f0_hz": float(cfg.dco_center_hz), "f_hz": [float(x) for x in prof.f_hz[keep]],
             "l_dbc_hz": [float(x) for x in 10.0 * np.log10(np.maximum(s, 1e-300) / 2.0)], "spurs": [],
@@ -45,6 +46,9 @@ def main(argv=None) -> int:
             # time engine) can leave out what a cycle-accurate chirp curve already carries; others ignore the key
             "components": {k: [float(x) for x in 10.0 * np.log10(np.maximum(v[keep] / (cfg.lo_mult ** 2), 1e-300) / 2.0)]
                            for k, v in prof.components.items()},
+            # the part of the total the loop's reference-rate record is once its samples are joined by straight
+            # lines: what a reader running a cycle-accurate curve with its noise on must not synthesise again
+            "in_record_dbc_hz": [float(x) for x in 10.0 * np.log10(np.maximum(prof.in_record[keep] / (cfg.lo_mult ** 2), 1e-300) / 2.0)],
             "source": f"fmcw_radar tools/export_lo_profile.py from {args.config.name}: vendored pll_simulator ADPLL "
                       f"analyze() plus the TDC-jitter term at {cfg.dco_center_hz / 1e9:.4g} GHz (source: assumed placeholder LO)"}
     with open(args.out, "w", encoding="utf-8") as fh:

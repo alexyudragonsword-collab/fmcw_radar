@@ -1,6 +1,6 @@
-# Vendored from polar_tx@48b7f41be483591cab219a66e62554a51a875b87: src/polartx/vendor/pllsim/core/results.py
+# Vendored from polar_tx@bc186403bb78fcb0ee46eaf85e550927ec1abb3d: src/polartx/vendor/pllsim/core/results.py
 # Adapted-copy policy: see src/fmcw_radar/vendor/__init__.py
-# Vendored from pll_simulator@3d8611f: src/pllsim/core/results.py
+# Vendored from pll_simulator@59c3adf: src/pllsim/core/results.py
 # Adapted-copy policy: see src/polartx/vendor/__init__.py
 """Structured results consumed by plotting and reports."""
 from __future__ import annotations
@@ -27,6 +27,15 @@ class AnalysisResult:
     spurs_analytic: dict[str, float] = field(default_factory=dict)   # name -> dBc
     ntfs: dict[str, FreqResponse] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    #: The same budget as a record taken once per ``sampled_fs`` holds it,
+    #: for loops that are sampled systems and whose output between samples
+    #: is not the samples (the ADPLL: issue #94).  ``pn_breakdown`` is the
+    #: output's continuous-time phase; this is the phase at the sampling
+    #: instants, periodic in ``sampled_fs`` and meaningful to half of it.
+    #: It is what simulate()'s reference-rate record is to be compared with.
+    #: None where the model does not distinguish the two.
+    pn_sampled: dict[str, np.ndarray] | None = None
+    sampled_fs: float | None = None
 
     def ipn_shares(self) -> list[tuple[str, float, float]]:
         """Per-source (name, share of integrated phase power, jitter [fs]).
@@ -67,7 +76,7 @@ class SimResult:
     f0: float                                      # output carrier [Hz]
     t: np.ndarray                                  # sample times [s]
     phase_err_out: np.ndarray                      # output-referred phase error [rad]
-    freq_out: np.ndarray                           # instantaneous output freq [Hz]
+    freq_out: np.ndarray                           # output frequency over each record period [Hz]
     ctrl: np.ndarray                               # vctrl [V] or OTW [LSB]
     cal_traces: dict[str, np.ndarray] = field(default_factory=dict)
     lock_time_s: float | None = None

@@ -128,9 +128,13 @@ def beat_frame(cfg: RadarConfig, chirp: ChirpResult | None, *, noise: bool = Tru
         if content == "unverified":
             raise ValueError("time engine: a linearised chirp curve with its noise on cannot be split against the LO profile; "
                              "run the response engine with noise=False (the profile is its noise) or use the event engine")
-        if content == "all":
+        if content == "all" and prof.in_record is not None:
+            # the curve is the loop's record at the reference instants, joined by straight lines below
+            prof = prof.beyond_record()
+            split = "curve: the loop's reference-rate record (cycle-accurate, noise on); profile: what the DCO does between two instants"
+        elif content == "all":
             prof = prof.above(0.5 * cfg.lo.fref_hz)
-            split = "curve: the loop to fref/2 (cycle-accurate, noise on); profile: above fref/2"
+            split = "curve: the loop to fref/2 (cycle-accurate, noise on); profile: above fref/2 (it does not say what the record holds)"
         elif content == "quantisation" and prof.components:
             prof = prof.without(*CURVE_TERMS)
             split = "curve: TDC and DCO quantisation (cycle-accurate); profile: everything else"
@@ -438,8 +442,9 @@ def _target_local_snr(res: TimeResult, p_band: np.ndarray, r_axis: np.ndarray, v
 def run_time(cfg: RadarConfig, chirp: ChirpResult | None = None, chirp_noise: bool | None = None, **kw) -> TimeResult:
     """``chirp_noise``: run the chirp engine with the loop's noise sources
     on (seeded like the frame), so the cycle-accurate engine carries the
-    LO's noise up to fref / 2 -- its TDC's jitter dithering the
-    quantisation -- and the profile only what is above it.  That is the
+    LO's noise as its record at the reference instants holds it -- its
+    TDC's jitter dithering the quantisation -- and the profile only what
+    the DCO does between two instants.  That is the
     default when the LO is the vendored loop itself (event engine, no
     profile file).  Off, the curve is the deterministic one and the profile
     carries the noise, less the quantisation the curve already is: the
