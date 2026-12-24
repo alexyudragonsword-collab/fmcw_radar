@@ -2,7 +2,7 @@ cell SNR, 32 chirps, three ranges (statistical 'expected': the radar equation le
 strongest cell misses of the target as it moves during the frame, over the thermal floor plus the LO's residual noise averaged
 over the band -- what the time engine's map-wide noise estimate sees):
   range [m] | radar equation [dB] | on the grid [dB] | expected [dB] | time engine [dB] | difference [dB]
-          2 |               49.83 |            48.73 |         48.65 |            48.64 |           -0.01
+          2 |               49.83 |            48.73 |         48.66 |            48.64 |           -0.01
           5 |               33.83 |            32.69 |         32.56 |            32.66 |           +0.10
          10 |               21.64 |            20.54 |         20.31 |            20.08 |           -0.23
 

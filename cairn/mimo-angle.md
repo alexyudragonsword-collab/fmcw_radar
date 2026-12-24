@@ -31,7 +31,7 @@ authoring_mode: ai_generated
   偏差降到 +0.014°,RMS 0.050°(6 个 seed × 8 chirp;界 0.023°)。
   **更正(0.2.2)**:当时写的"剩下的是 ADC 量化与多普勒估计本身的噪声"是错的,见下一节;6 个 seed 的 RMS 本身只准到 ±29 %。
 - **TDM 下每格的相噪底按一个发射机分到的 chirp 数算(0.2.47,contains:pitfall)**:一次多普勒 FFT 只有 n_chirps / n_tx 个 chirp,相干增益少 10 log n_tx;热噪声那一侧一直是这么算的,
-  LO 噪声那一侧(`rd_cell_pn_offset_db`)用了整帧的数,2 发时每格相噪底低 3.01 dB。热噪声主导时看不出来;2×4、角反射器满功率:全图口径 SNR 统计比时域高 3.07 dB,改后 0.14 dB
+  LO 噪声那一侧(`rd_cell_pn_offset_db`)用了整帧的数,2 发时每格相噪底低 3.01 dB。热噪声主导时看不出来;2×4、角反射器满功率:全图口径 SNR 统计比时域高 3.07 dB,改后 0.11 dB
   (`tests/test_lo_pattern.py::test_under_tdm_a_doppler_fft_has_one_transmitters_chirps`,`cairn/range-correlation.md`)。
 
 > **0.2.20:默认发射机回退 8 dB**(EIRP 到规管上限 14 dBm,`cairn/regulatory-compliance.md`)。**本文各节的数是满功率(`frontend.tx_backoff_db: 0`)下量的**,机制测试也在满功率上跑;

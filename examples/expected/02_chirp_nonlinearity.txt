@@ -32,15 +32,15 @@ reference group: analytic quadratic of the same RMS (6308 kHz at the carrier): -
 
 the pattern above is one noise-off ramp.  With the loop's noise on, over 32 ramps, what stays coherent (TDC 12.2 ps; its own jitter dithers the quantisation and is noise in the LO profile):
   TDC jitter [ps RMS] | strongest coherent spurs (offset m / dBc)             | search limit [dBc] | LO L(1 MHz) [dBc/Hz]
-                  0.0 | -10.31 / -35.7, +2.81 / -36.4, -2.81 / -36.6         |              -55.6 |                -76.1
-                  0.5 | -10.31 / -36.3, +2.81 / -36.6, -2.81 / -36.8         |              -55.0 |                -76.1
-                  1.0 | +2.81 / -37.5, -2.81 / -37.6, -10.31 / -37.9         |              -54.1 |                -75.9  <- the placeholder
-                  2.0 | -14.05 / -41.1, +2.81 / -41.3, -8.43 / -41.3         |              -52.4 |                -75.2
+                  0.0 | -10.31 / -35.3, +2.81 / -36.2, -2.81 / -36.5         |              -55.6 |                -76.1
+                  0.5 | -10.31 / -36.0, +2.81 / -36.6, -2.81 / -36.8         |              -54.9 |                -76.1
+                  1.0 | +2.81 / -37.3, -2.81 / -37.4, -10.31 / -37.8         |              -53.9 |                -75.9  <- the placeholder
+                  2.0 | -14.05 / -41.1, +8.43 / -41.3, +2.81 / -41.4         |              -52.2 |                -75.2
 
 the same frame with the subtractive TDC dither on (the jitter at its placeholder; the dither adds no noise of its own to speak of, it makes the quantisation's pattern random):
   TDC dither [LSB]    | strongest coherent spurs (offset m / dBc)             | search limit [dBc] | LO L(1 MHz) [dBc/Hz]
-                  0.0 | +2.81 / -37.5, -2.81 / -37.6, -10.31 / -37.9         |              -54.1 |                -75.9  <- the default: off
-                  1.0 | -14.05 / -50.5, -11.79 / -53.8                       |              -52.5 |                -75.9
-                  2.0 | +6.51 / -52.6, -6.52 / -52.7, +18.19 / -52.7         |              -52.5 |                -75.9
-                  3.0 | none above the limit                                 |              -52.5 |                -75.9
+                  0.0 | +2.81 / -37.3, -2.81 / -37.4, -10.31 / -37.8         |              -53.9 |                -75.9  <- the default: off
+                  1.0 | -14.05 / -49.7, -12.92 / -52.4                       |              -52.4 |                -75.9
+                  2.0 | -4.68 / -51.9, +4.67 / -52.0                         |              -52.3 |                -75.9
+                  3.0 | none above the limit                                 |              -52.3 |                -75.9
   wrote examples/output/02_chirp_nonlinearity.png
