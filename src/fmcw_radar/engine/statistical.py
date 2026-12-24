@@ -146,8 +146,11 @@ def pn_floor_local_cell(cfg: RadarConfig, rc: RangeCorrelation, range_m: float |
 def rd_cell_pn_offset_db(cfg: RadarConfig) -> float:
     """How much lower than the single-chirp range-bin level the phase-noise
     floor sits per range-Doppler cell: the noise-like sideband spreads over
-    the Doppler bins while the tone gains the window's coherent gain."""
-    return -coherent_gain_db(window(cfg.processing.window_doppler, cfg.chirp.n_chirps))
+    the Doppler bins while the tone gains the window's coherent gain -- over
+    the chirps of one Doppler FFT, which under TDM are one transmitter's
+    share of the frame (until 0.2.47 the whole frame's: 10 log10(n_tx) too
+    low, 3 dB with two transmitters)."""
+    return -coherent_gain_db(window(cfg.processing.window_doppler, cfg.chirp.n_chirps // cfg.mimo.n_tx))
 
 
 def beat_sideband(cfg: RadarConfig, rc: RangeCorrelation):
