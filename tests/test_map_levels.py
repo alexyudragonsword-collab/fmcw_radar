@@ -17,6 +17,7 @@ from fmcw_radar import report as rpt
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine import run_statistical, run_time
 from fmcw_radar.engine.statistical import hpf_map_shift_db, hpf_noise_shift_db, pn_floor_local_cell
+from fmcw_radar.lo import LOProfile
 from fmcw_radar.phase_noise import RangeCorrelation
 from fmcw_radar.processing.iffilter import hpf_attenuation_db
 from fmcw_radar.processing.rd import LOCAL_FLOOR_BINS, local_noise_floor
@@ -80,16 +81,24 @@ def test_under_a_near_line_the_noise_stops_at_the_adcs_own():
 
 def test_next_to_the_target_the_round_trip_has_cancelled_the_los_noise():
     """The floor in the 4-20 bins beside the target is 15 dB under the
-    map-wide mean (-80.4 against -65.0 dBc per cell on the default): the
+    map-wide mean (-81.8 against -66.4 dBc per cell on the default): the
     residual 2(1 - cos 2 pi f tau) S_phi is small that close to the beat.
-    Under a ghost 2.8 m out it is the map's level again."""
+    Under a ghost 2.8 m out it is the map's level again.
+
+    Both are what differs chirp to chirp, against the peak the map shows
+    (0.2.47; -80.4 and -65.0 until then, with the 0.45 of the quantisation
+    that repeats on this ramp counted as noise in every Doppler row)."""
     cfg = _cfg()
     st = run_statistical(cfg)
-    rc = RangeCorrelation.from_config(cfg)
+    share, on_grid = st.extras["pattern"]["share"], st.extras["grid_loss_db"]
+    assert share == pytest.approx(0.45, abs=0.05) and on_grid == pytest.approx(0.135, abs=0.01)
+    rc = RangeCorrelation(LOProfile.from_config(cfg).varying(share), cfg.tau_s())
     local, mean = st.extras["pn_cell_local_dbc"], st.extras["pn_cell_mean_dbc"]
-    assert local == pytest.approx(-80.4, abs=0.3) and mean == pytest.approx(-65.0, abs=0.3)
-    assert 10.0 * np.log10(pn_floor_local_cell(cfg, rc)) == pytest.approx(local, abs=1e-9)
-    assert 10.0 * np.log10(pn_floor_local_cell(cfg, rc, 7.81)) == pytest.approx(mean, abs=1.0)
+    assert local == pytest.approx(-81.8, abs=0.4) and mean == pytest.approx(-66.4, abs=0.4)
+    assert 10.0 * np.log10(pn_floor_local_cell(cfg, rc)) + on_grid == pytest.approx(local, abs=1e-9)
+    assert 10.0 * np.log10(pn_floor_local_cell(cfg, rc, 7.81)) + on_grid == pytest.approx(mean, abs=1.0)
+    whole = RangeCorrelation.from_config(cfg)
+    assert 10.0 * np.log10(pn_floor_local_cell(cfg, whole, 7.81) / pn_floor_local_cell(cfg, rc, 7.81)) == pytest.approx(1.5, abs=0.4)
     # a human at 5 m is far from LO-limited: both floors are the thermal one and the two readings stay one number to 0.05 dB
     assert 0.0 < st.extras["snr_cell_local_db"] - st.extras["snr_cell_expected_db"] < 0.05
     assert all(g["floor_dbc"] == pytest.approx(-st.cfar["snr_look_db"], abs=0.3) for g in st.cfar["ghosts"])
@@ -116,11 +125,13 @@ def test_both_engines_put_the_ghosts_where_the_filter_leaves_them():
     map's to 0.5 dB, where the pre-filter level would be off by all of that.
 
     The scene is LO-limited away from the target: under each ghost the floor
-    is the target's own sideband, and the statistical floor there is within
-    3 dB of the map's (1.6-2.7 dB over it, with or without the filter; see
-    ROADMAP).  Next to the target the sideband is cancelled and the target's
-    own SNR is the thermal one in both engines, 0.6-0.7 dB apart -- 13 dB
-    apart while the local reading still carried the map-wide mean."""
+    is the target's own sideband, and the statistical floor there is the
+    map's to 1 dB (measured -0.2 ... +0.4; 1.6-2.7 dB over it until 0.2.47,
+    which counted the quantisation's pattern -- these very ghosts -- as
+    noise in every Doppler row as well: tests/test_lo_pattern.py).  Next to
+    the target the sideband is cancelled and the target's own SNR is the
+    thermal one in both engines, 0.2-0.3 dB apart -- 13 dB apart while the
+    local reading still carried the map-wide mean."""
     seen = {}
     for name, corner in (("off", 0.0), ("on", 2.0e6)):
         cfg = _cfg(corner, 2, **STRONG)
@@ -139,7 +150,7 @@ def test_both_engines_put_the_ghosts_where_the_filter_leaves_them():
         assert m1[r][0] - m0[r][0] == pytest.approx(shift, abs=0.5)                              # the map moved by it
         assert m1[r][0] == pytest.approx(g1[r]["level_map_dbc"], abs=0.5)
         for g, m in ((g0[r], m0[r]), (g1[r], m1[r])):
-            assert 0.0 < g["floor_dbc"] - m[1] < 3.0                                                # the floor where the ghost sits
+            assert abs(g["floor_dbc"] - m[1]) < 1.0                                                 # the floor where the ghost sits
             assert g["snr_db"] == pytest.approx(g["level_map_dbc"] - g["floor_dbc"]) and g["pd"] > 0.99
         assert g0[r]["floor_dbc"] > -st0.cfar["snr_look_db"] + 10.0                                # the LO's noise, not the target's own floor
     # the nearest one: detected without the filter, under the noise with it, in both engines
@@ -148,9 +159,10 @@ def test_both_engines_put_the_ghosts_where_the_filter_leaves_them():
     assert near(tm0) and not near(tm1)
     assert st0.cfar["ghost_detections_per_frame"] == pytest.approx(4.0, abs=0.01)
     assert st1.cfar["ghost_detections_per_frame"] == pytest.approx(3.0, abs=0.01)
-    # the map-wide reading: the LO's floor passes the filter bin by bin, so the two engines stay as far apart as without it
+    # the map-wide reading: the LO's floor passes the filter bin by bin, so the two engines agree with it as without it
+    # (0.0 and -0.2 dB; +1.9 both ways until 0.2.47)
     gap0, gap1 = tm0.snr_cell_db - st0.extras["snr_cell_expected_db"], tm1.snr_cell_db - st1.extras["snr_cell_expected_db"]
-    assert gap0 == pytest.approx(1.9, abs=0.4) and gap1 == pytest.approx(gap0, abs=0.4)
+    assert gap0 == pytest.approx(0.0, abs=0.4) and gap1 == pytest.approx(gap0, abs=0.4)
 
 
 def test_the_report_carries_both_levels():

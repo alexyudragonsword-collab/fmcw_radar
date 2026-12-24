@@ -525,10 +525,12 @@ def scene_cfar(cfg: RadarConfig, rc: RangeCorrelation | None = None, rows: list[
         c = dataclasses.replace(cfg, target=t, extra_targets=())
         rc_i = RangeCorrelation(rc.profile, cfg.tau_s(t.range_m))
         sb = detail["sidebands"][i] if detail and detail.get("sidebands") else beat_sideband(cfg, rc_i)
-        own_pn = pn_floor_local_cell(c, rc_i, sb=sb)             # rel. the peak its cell reads
+        own_pn = pn_floor_local_cell(c, rc_i, sb=sb)             # rel. the tone at full gain
         parts = [r["ps_adc_dbm"] - r["snr_cell_db"]]
         if own_pn > 0.0:
-            parts.append(r["ps_adc_dbm"] - r["grid_loss_db"] + 10.0 * math.log10(own_pn))
+            # the LO's noise does not scallop or walk with the tone: its level is against the tone at full gain
+            # (until 0.2.47 it was lowered by the grid loss with the peak)
+            parts.append(r["ps_adc_dbm"] + 10.0 * math.log10(own_pn))
         if detail and "pn_dbm" in detail:
             parts += [float(detail["pn_dbm"][i, j]) for j in keep if j != i and np.isfinite(detail["pn_dbm"][i, j])]
         level.append(r["ps_adc_dbm"] + sb.carrier_loss_db)

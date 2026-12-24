@@ -108,19 +108,42 @@ class RangeCorrelation:
         Evaluated on an FFT grid of ``n`` points spanning ``+-f_max_hz``;
         the residual beyond the grid (to ``f_far_hz``, the waveform's
         Nyquist) only takes power from the carrier (its own intermodulation
-        is far below anything in band) and enters as ``sigma_far^2``."""
+        is far below anything in band) and enters as ``sigma_far^2``.
+
+        A profile that is the part of the LO's noise differing chirp to
+        chirp (``LOProfile.varying``) carries what was taken out as its
+        ``pattern``: phase that is the same on every chirp.  The tone is
+        then ``exp(j (p + n))``; averaged over the noise it is ``exp(j p)
+        exp(-sigma_n^2 / 2)``, the part that repeats, and what differs chirp
+        to chirp has the autocorrelation ``exp(R_p(t) - R_p(0)) [exp(R_n(t)
+        - R_n(0)) - exp(-R_n(0))]``: the noise's own sideband and the noise
+        beating with the pattern, without the pattern beating with itself
+        (the pattern's residual taken as Gaussian with its PSD, like the
+        noise).  The carrier loses to both."""
         fs = 2.0 * f_max_hz
         f = np.fft.fftfreq(n, d=1.0 / fs)
-        s_two = 0.5 * self.residual_psd(np.abs(f))          # two-sided PSD of the real phase [rad^2/Hz]
-        s_two[0] = 0.0
-        r = np.fft.ifft(s_two).real * fs                    # R(t) on the grid, R[0] = sigma^2 in band
-        sigma2_far = 0.0
-        if f_far_hz is not None and f_far_hz > f_max_hz:
-            sigma2_far = self.rms_residual_rad(f_max_hz, f_far_hz, 4000) ** 2
+
+        def autocorrelation(rc):
+            s_two = 0.5 * rc.residual_psd(np.abs(f))        # two-sided PSD of the real phase [rad^2/Hz]
+            s_two[0] = 0.0
+            r = np.fft.ifft(s_two).real * fs                # R(t) on the grid, R[0] = sigma^2 in band
+            far = rc.rms_residual_rad(f_max_hz, f_far_hz, 4000) ** 2 if (f_far_hz is not None and f_far_hz > f_max_hz) else 0.0
+            return r, far
+
+        r, sigma2_far = autocorrelation(self)
         sigma2 = float(r[0]) + sigma2_far
         c = np.exp(r - r[0] - sigma2_far)                   # autocorrelation of exp(j phi)
         carrier = math.exp(-sigma2)
-        p_noise = np.fft.fft(c - carrier).real / fs         # two-sided PSD of the noise part [1/Hz]
+        vary = c - carrier
+        pattern = getattr(self.profile, "pattern", None)
+        if pattern is not None:
+            p = self.profile
+            r_p, far_p = autocorrelation(RangeCorrelation(type(p)(p.f_hz, np.maximum(pattern, 1e-300), p.carrier_hz, p.mult, "pattern"),
+                                                          self.tau_s))
+            vary = np.exp(r_p - r_p[0] - far_p) * vary
+            sigma2 += float(r_p[0]) + far_p
+            carrier = math.exp(-sigma2)
+        p_noise = np.fft.fft(vary).real / fs                # two-sided PSD of the noise part [1/Hz]
         return BeatSideband(f, np.maximum(p_noise, 0.0), carrier, sigma2, fs)
 
     def spur_terms(self) -> list[tuple[float, float]]:

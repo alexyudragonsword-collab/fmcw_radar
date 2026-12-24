@@ -70,6 +70,10 @@ def report(cfg: RadarConfig, st: StatResult, scene: Scene | None = None) -> dict
                                    "map_shift_db": (shift := hpf_map_shift_db(cfg, cfg.target.range_m + dr)),
                                    "per_cell_map_dbc": v[1] + shift} for dr, v in st.pn_floor.items()],
                         "local_cell_dbc": st.extras.get("pn_cell_local_dbc"), "mean_cell_dbc": st.extras.get("pn_cell_mean_dbc"),
+                        # how much of the quantisation terms repeats chirp to chirp on this ramp (the cycle-accurate run's
+                        # reading; it is in the target's Doppler row, not in the per-cell floor) and what that takes
+                        # from the map-wide floor (0.2.47)
+                        "pattern": st.extras.get("pattern"), "cell_pattern_db": st.extras.get("pn_cell_pattern_db"),
                         "notes": list(st.extras.get("lo_notes") or []), "parked": st.extras.get("lo_parked")},
         "chirp": st.chirp, "nonlinearity": st.nonlinearity,
         "targets": st.targets, "angle": st.angle, "cfar": {**st.cfar, "range_pad": cfg.processing.range_pad},
@@ -245,6 +249,14 @@ def to_markdown(rep: dict) -> str:
         lines += ["", "The levels in dBc are the beat signal's ahead of the IF high-pass. On the map a line and the target have each "
                   "passed the filter at their own beat, so a line farther out than the target stands higher against its peak and a "
                   "nearer one lower; the last column is that."]
+    pat = P.get("pattern") or {}
+    if pat.get("measured"):
+        lines += ["", f"One chirp's range bin holds all the LO puts there; a cell of the map away from the target's Doppler row only "
+                  f"what differs chirp to chirp. On this ramp {pat['share']:.2f} (+-{pat['stderr']:.2f}) of the TDC's and the DCO's "
+                  f"quantisation is the same on every chirp (read over {pat['chirps']} ramps of the cycle-accurate engine, the loop's "
+                  f"noise {'on' if pat['noise'] else 'off: the LO noise is a file, nothing is known to dither the chirp generator'}): "
+                  f"a pattern in the target's own Doppler row -- the ghost targets -- and not in the per-cell column, which is "
+                  f"{-P['cell_pattern_db']:.1f} dB lower for it averaged over the map."]
     lines += _parked_lines(P.get("parked"), P.get("notes") or [])
     C, N = rep["chirp"], rep["nonlinearity"]
     if C:
