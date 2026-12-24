@@ -52,7 +52,7 @@ print(f"\nthe LO's noise floor with the chirp engine's error curve in the frame 
 print("  who carries what                                                              | " + " | ".join(f"+{o:g} m" for o in wide) + " | mean [dB]")
 for label, kw in (("profile: everything (no curve)", {}),
                   ("curve: TDC + DCO quantisation (noise off); profile: the rest", {"chirp": quiet}),
-                  ("curve: the loop to fref/2 (noise on); profile: above fref/2", {"chirp": noisy})):
+                  ("curve: the loop's record (noise on); profile: the DCO between two instants", {"chirp": noisy})):
     mm = measured_pn_sidelobes(cfg, wide, n_chirps=n_split, half_bins=12, window_name="blackman", **kw)
     g = [mm[o]["measured_dbc"] - mm[o]["closed_form_dbc"] for o in wide]
     print(f"  {label:77s} | " + " | ".join(f"{v:+5.2f}" for v in g) + f" | {np.mean(g):+.2f}")

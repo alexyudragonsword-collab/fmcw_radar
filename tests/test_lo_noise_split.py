@@ -144,6 +144,39 @@ def test_noisy_curve_is_the_profile_on_a_ramp(dith, noisy):
     assert np.allclose(got, prof.l_dbc(OFFSETS), atol=1.5), got - prof.l_dbc(OFFSETS)
 
 
+def test_joined_by_straight_lines_the_noisy_curve_is_what_the_profile_says_the_record_holds(dith, noisy):
+    """The time engine reads the chirp curve between reference instants by
+    joining them with straight lines.  Read that way at eight times fref,
+    the cycle-accurate curve has the spectrum the profile's ``in_record``
+    says: within 0.7 dB at 0.25, 0.4 and 0.6 fref and 1 dB at 1.1 fref
+    (measured -0.1 ... +0.2 and +0.6 over three seeds).  It is not the
+    record's own spectrum (4.8 dB under it at 0.4 fref, 44 dB at 1.1 fref),
+    and it is not the whole output: 10.6 dB under the profile at 1.1 fref,
+    where the output is the DCO between two instants -- the part the time
+    engine synthesises beside it (``beyond_record``)."""
+    prof = LOProfile.from_config(dith)
+    fref, m = noisy.fref_hz, 8
+    at = np.array([0.25, 0.4, 0.6, 1.1]) * fref
+    psi = noisy.phase_err_carrier_rad()
+    acc, count = 0.0, 0
+    for k in range(2, noisy.n_chirps):
+        x = psi[k * noisy.pri_cycles + 300:k * noisy.pri_cycles + noisy.n_ramp]
+        x = np.interp(np.arange(x.size * m) / m, np.arange(x.size), x)
+        t = np.arange(x.size)
+        x = x - np.polyval(np.polyfit(t, x, 1), t)
+        w = np.hanning(x.size)
+        acc = acc + np.abs(np.fft.rfft(x * w)) ** 2 / (m * fref * np.sum(w ** 2))
+        count += 1
+    f = np.fft.rfftfreq(x.size, d=1.0 / (m * fref))
+    got = np.array([10.0 * np.log10(np.mean((acc / count)[(f > q / 1.05) & (f < q * 1.05)])) for q in at])
+    held = 10.0 * np.log10(np.interp(at, prof.f_hz, prof.in_record) / 2.0)
+    assert np.all(np.abs(got - held)[:3] < 0.7) and abs(got[3] - held[3]) < 1.0, got - held
+    record = held - 40.0 * np.log10(np.abs(np.sinc(at / fref)))
+    assert record[1] - got[1] == pytest.approx(4.8, abs=0.7) and record[3] - got[3] > 40.0
+    assert prof.l_dbc(at)[3] - got[3] == pytest.approx(10.6, abs=1.0)
+    assert np.all(np.abs(got - prof.l_dbc(at))[:2] < 0.7)                # to 0.4 fref the record is nearly all of the output
+
+
 def test_tuning_word_alone_is_not_the_noisy_phase(noisy5):
     """The frequency error is the tuning word's: it carries the loop's
     reaction to the DCO's noise, not the noise.  Integrated alone it reads
@@ -181,7 +214,7 @@ def test_time_engine_counts_the_lo_noise_once(dith, quiet, noisy, cfg5, quiet5):
     """The LO's floor on the range profile, 1 to 5 m from the target, against
     the closed form of the whole profile: the profile alone, the quiet curve
     with the profile less its quantisation, the noisy curve with the profile
-    above fref / 2 -- all three within 1.3 dB at every offset and 0.8 dB on
+    less what the reference-rate record is -- all three within 1.3 dB at every offset and 0.8 dB on
     average.  The quiet curve over the *whole* profile reads 1.5 dB high --
     shown on the 5 ps TDC with its 0.2 bin of jitter, where the quantisation
     is most of the in-band profile (half a bin of jitter on 12.2 ps is 3.4
@@ -215,7 +248,8 @@ def test_time_engine_counts_the_lo_noise_once(dith, quiet, noisy, cfg5, quiet5):
 def test_time_engine_says_who_carries_what(cfg, noisy):
     small = apply_overrides(cfg, {"chirp.n_chirps": 2})
     # the default when the LO is the vendored loop: its cycle-accurate noise, the TDC's jitter dithering the quantisation
-    assert run_time(small).extras["lo_noise_split"].startswith("curve: the loop to fref/2")
+    assert run_time(small).extras["lo_noise_split"] == ("curve: the loop's reference-rate record (cycle-accurate, noise on); "
+                                                        "profile: what the DCO does between two instants")
     assert run_time(small, chirp_noise=False).extras["lo_noise_split"].startswith("curve: TDC and DCO quantisation")
     filed = apply_overrides(small, {"lo.profile": "data/clock_profiles/adpll_15g_fingerprint.yaml"})
     # a file: the curve stays deterministic (nothing dithers the TDC) and the profile is split like the live one
