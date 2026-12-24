@@ -15,6 +15,7 @@ that depended on who carried the LO's noise.  Three things, each read here:
   tone at full gain;
 * under TDM a Doppler FFT has one transmitter's share of the chirps."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -24,10 +25,12 @@ from conftest import SUBARRAY
 from fmcw_radar.chirp import ChirpEngine, command_train, noisy_chirp, quadratic_reference
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine import run_statistical, run_time
-from fmcw_radar.engine.statistical import pattern_share, pn_floor_table, ramp_spectra, rd_cell_pn_offset_db
+from fmcw_radar.engine.statistical import beat_sideband, cfar_detection, pattern_share, pn_floor_table, ramp_spectra, rd_cell_pn_offset_db
+from fmcw_radar.engine.timedomain import beat_frame
 from fmcw_radar.lo import PATTERN_TERMS, LOProfile
 from fmcw_radar.phase_noise import RangeCorrelation
-from fmcw_radar.processing.windows import coherent_gain_db, window
+from fmcw_radar.processing.rd import range_fft
+from fmcw_radar.processing.windows import coherent_gain_db, enbw_bins, range_window, window
 
 #: a corner reflector under the full power of 10 dBi a channel: the LO's noise is 10 to 16 dB over the thermal floor
 #: everywhere but next to the target
@@ -199,3 +202,57 @@ def test_where_the_lo_limits_the_map_both_engines_read_one_floor(name, ov, was):
         said = (thermal + on_grid * pn_floor_local_cell(cfg, rc, r, sb)) * 10.0 ** (st.extras["pn_carrier_loss_db"] / 10.0)
         diffs.append(10.0 * math.log10(said / on_map))
     assert max(abs(d) for d in diffs) < 1.0 and abs(float(np.mean(diffs))) < 0.5, diffs
+
+
+def test_within_a_few_bins_of_the_tone_the_noise_beats_with_the_pattern():
+    """What differs chirp to chirp next to a strong tone is not the varying
+    noise's own sideband: there the first order is cancelled, and the noise
+    beats with the pattern as it does with itself.  ``exp(j (p + n))`` less
+    its mean over the noise has the autocorrelation ``exp(R_p - R_p(0))
+    [exp(R_n - R_n(0)) - exp(-R_n(0))]``.  Without the TDC's jitter (0.72
+    repeats) the time engine's frame, its coherent part taken out, reads
+    -70.7 dBc per bin two to six bins from a car; the sideband with the
+    cross term -70.4, the noise's own -74.8, the whole LO's -68.7."""
+    cfg = apply_overrides(RadarConfig(), {"target.kind": "car", "target.velocity_mps": 0.0, "lo.tdc_jitter_s": 0.0})
+    m = cfg.chirp.n_chirps
+    chirp = noisy_chirp(cfg, n_chirps=m)
+    prof = LOProfile.from_config(cfg)
+    share = pattern_share(cfg, chirp, prof)["share"]
+    assert share == pytest.approx(0.72, abs=0.07)
+    vary = prof.varying(share)
+    assert vary.pattern is not None and np.allclose(vary.pattern + vary.s_phi, prof.s_phi, rtol=1e-12)
+    assert prof.varying(0.0).pattern is None
+    frame, _ = beat_frame(cfg, chirp, noise=False, quantise=False, compress=False, hpf=False, leakage=False, seed=1, n_chirps=m)
+    spec = range_fft(frame, cfg.processing.window_range, 1, cfg.n_blank)
+    pk = int(np.argmax(np.mean(np.abs(spec) ** 2, axis=0)))
+    var = (np.mean(np.abs(spec) ** 2, axis=0) - np.abs(np.mean(spec, axis=0)) ** 2) * m / (m - 1)     # the target is at rest
+    tone = float(np.max(np.mean(np.abs(range_fft(frame, cfg.processing.window_range, 16, cfg.n_blank)) ** 2, axis=0)))
+    bins = np.arange(2, 7)
+    time = float(np.mean(10.0 * np.log10(var[pk + bins] / tone)))
+    n = cfg.n_samples
+    df = cfg.rx.adc_fs_hz / n
+    enbw = enbw_bins(range_window(cfg.processing.window_range, n, cfg.n_blank)) * df
+
+    def level(p):
+        return float(np.mean(beat_sideband(cfg, RangeCorrelation(p, cfg.tau_s())).sidelobe_dbc(bins * df, enbw)))
+
+    with_cross, alone, whole = level(vary), level(dataclasses.replace(vary, pattern=None)), level(prof)
+    assert time == pytest.approx(with_cross, abs=1.0)
+    assert with_cross - alone > 3.0 and whole - with_cross > 1.0
+    assert time - alone > 3.0 and whole - time > 0.8
+
+
+def test_the_cfar_node_reads_the_same_floors_asked_on_its_own():
+    """``cfar_detection`` builds its own range correlation when it is not
+    handed the engine's: the same varying profile, or the ghosts' floors
+    (and their detections per frame) would be the whole LO's again."""
+    cfg = _cfg(**{"lo.tdc_jitter_s": 0.0})
+    st = run_statistical(cfg)
+    alone = cfar_detection(cfg, st)
+    assert st.extras["pattern"]["share"] > 0.6
+    assert [g["floor_dbc"] for g in alone["ghosts"]] == pytest.approx([g["floor_dbc"] for g in st.cfar["ghosts"]], abs=1e-9)
+    assert alone["ghost_detections_per_frame"] == pytest.approx(st.cfar["ghost_detections_per_frame"], abs=1e-12)
+    whole = cfar_detection(cfg, st, RangeCorrelation(LOProfile.from_config(cfg), cfg.tau_s()))
+    view = [(a, w) for a, w in zip(alone["ghosts"], whole["ghosts"]) if a["in_view"]]
+    assert view and all(1.5 < w["floor_dbc"] - a["floor_dbc"] < 4.0 for a, w in view)          # 0.72 of the quantisation: 3 dB of the floor
+

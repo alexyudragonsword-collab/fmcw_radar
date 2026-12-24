@@ -2,7 +2,7 @@
   # | kind   | range [m] | v [m/s] | RCS [dBsm] | level at ADC [dBm] | cell SNR [dB] | strongest other's skirt here [dBc] | by | masked
   0 | human  |      5.00 |   +2.00 |        -10 |             -59.61 |         33.83 |   -43.4 | window (#1) | no
   1 | car    |      5.30 |   +2.00 |         10 |             -40.63 |         52.81 |   -66.8 | window (#3) | no
-  2 | human  |      9.90 |   -1.00 |        -10 |             -71.62 |         21.82 |   -29.5 | phase noise (#1) | no
+  2 | human  |      9.90 |   -1.00 |        -10 |             -71.62 |         21.82 |   -31.1 | phase noise (#1) | no
   3 | custom |      5.42 |   +2.00 |        -20 |             -71.02 |         22.42 |    -6.1 | window (#1) | no
 
 time engine (32 chirps): each target's peak within +-3 range bins / +-2 Doppler bins of its place, level relative to the map's peak (None: no local maximum above the median floor + 6 dB there; a neighbour closer than the window keeps the bins nearer itself)
@@ -18,7 +18,7 @@ that SNR with every echo scaled together, 'never' when no SNR gets there; the ti
   # | SNR [dB] | Pd alone | Pd any phase | Pd as given | Pd 0.9 needs: alone | any phase | as given [dB] | threshold rise [dB] | over threshold in the time engine's frame
   0 |    32.56 |   1.0000 |       1.0000 |      1.0000 |               12.13 |     12.13 |         12.15 |                0.00 | yes
   1 |    51.52 |   1.0000 |       1.0000 |      1.0000 |               12.13 |     12.13 |         12.13 |                0.00 | yes
-  2 |    20.39 |   1.0000 |       1.0000 |      1.0000 |               12.08 |     12.08 |         12.08 |                0.00 | yes
+  2 |    20.60 |   1.0000 |       1.0000 |      1.0000 |               12.08 |     12.08 |         12.08 |                0.00 | yes
   3 |    21.17 |   1.0000 |       0.0000 |      0.0000 |               12.12 |     never |         never |               25.60 | no
   the second road for #3 (the weak point 12 cm from the car; its skirt column above says 'not masked'): 300 frames of the map with
   noise through the same processing and ca_cfar_2d, counted at its cell --
