@@ -28,7 +28,7 @@ from ..link.budget import LinkBudget, detection_range_m, link_budget, with_compr
 from ..link.compliance import check as compliance_check
 from ..link.leakage import LeakageBudget, leakage_budget, leakage_need
 from ..link.occupied import chirp_occupied_band
-from ..lo import LOProfile, parked_lo
+from ..lo import CURVE_TERMS, PATTERN_TERMS, LOProfile, parked_lo
 from ..mimo import VirtualArray
 from ..phase_noise import RangeCorrelation
 from ..processing.cfar import threshold_factor
@@ -158,21 +158,29 @@ def beat_sideband(cfg: RadarConfig, rc: RangeCorrelation):
 
 
 def pn_floor_table(cfg: RadarConfig, offsets_m=REPORT_OFFSETS_M, rc: RangeCorrelation | None = None,
-                   window_name: str | None = None, exact: bool = True) -> dict:
+                   window_name: str | None = None, exact: bool = True, rc_cell: RangeCorrelation | None = None) -> dict:
     """Phase-noise sidelobe at each range offset from the target [dBc]:
     ``(per range bin of one chirp, per range-Doppler cell)``.  ``exact``
     uses the Gaussian-phase spectrum (every order); ``False`` the
-    first-order ``S_res / 2``."""
+    first-order ``S_res / 2``.
+
+    One chirp's range bin holds all the LO puts there.  A cell of the map
+    away from the target's Doppler row holds only what differs chirp to
+    chirp: ``rc_cell`` is the round trip of that part of the profile
+    (``LOProfile.varying``; the whole of it when ``None``, which calls a
+    quantisation pattern noise).  Both are against the tone at its full
+    processing gain, not against a peak that reads lower off the grid."""
     rc = RangeCorrelation.from_config(cfg) if rc is None else rc
     name = cfg.processing.window_range if window_name is None else window_name
     enbw = enbw_bins(range_window(name, cfg.n_samples, cfg.n_blank)) / cfg.chirp.duration_s
     cell = rd_cell_pn_offset_db(cfg)
     sb = beat_sideband(cfg, rc) if exact else None
+    level = lambda s, r, df: float(s.sidelobe_dbc(df, enbw)) if s is not None else float(r.sidelobe_dbc(df, enbw))   # noqa: E731
+    sb_cell = sb if rc_cell is None else (beat_sideband(cfg, rc_cell) if exact else None)
     out = {}
     for dr in offsets_m:
         df = cfg.slope_hz_per_s * cfg.tau_s(dr)
-        lvl = float(sb.sidelobe_dbc(df, enbw)) if sb is not None else float(rc.sidelobe_dbc(df, enbw))
-        out[float(dr)] = (lvl, lvl + cell)
+        out[float(dr)] = (level(sb, rc, df), level(sb_cell, rc if rc_cell is None else rc_cell, df) + cell)
     return out
 
 
@@ -208,7 +216,80 @@ def _ramp_beat(cfg: RadarConfig, chirp: ChirpResult, k: int, psi: np.ndarray | N
     return beat, dpsi
 
 
-def coherent_spurs(cfg: RadarConfig, chirp: ChirpResult, first: int = 1, n_max: int = 6, floor_db: float = -70.0) -> dict:
+def ramp_spectra(cfg: RadarConfig, chirp: ChirpResult, first: int = 1) -> np.ndarray:
+    """The range spectra of the chirp's ramps from ``first`` on (the first
+    one still carries the loop's settling), padded like the map: the LO's
+    error on the ideal beat tone and nothing else."""
+    psi = chirp.phase_err_carrier_rad()
+    ramps = range(min(first, chirp.n_chirps - 1), chirp.n_chirps)
+    return np.stack([range_fft(_ramp_beat(cfg, chirp, k, psi)[0], cfg.processing.window_range, cfg.processing.range_pad, cfg.n_blank)
+                     for k in ramps])
+
+
+def pattern_share(cfg: RadarConfig, chirp: ChirpResult, prof: LOProfile | None = None, spec: np.ndarray | None = None) -> dict:
+    """How much of the LO's quantisation terms is a pattern on this ramp:
+    the share of ``lo.PATTERN_TERMS`` that is the same on every chirp, read
+    off a cycle-accurate run.
+
+    The linear budget calls the TDC's quantisation white noise.  On a ramp
+    the TDC's input walks the same path on every chirp, so its error repeats
+    unless something dithers it -- the TDC's own jitter, the loop's noise,
+    the subtractive dither.  What repeats is the ghost targets' row of the
+    map; only the rest is noise in the other rows.  Which is which no
+    closed form says for a loop (Gaussian dither of ``sigma`` on a step
+    ``Delta`` leaves ``6 / pi^2 sum_k exp(-4 pi^2 k^2 sigma^2 / Delta^2) /
+    k^2`` of the error a function of the input, and that fits what is read
+    here once the loop's own noise is given 0.36 ps and 12 % is taken as
+    never repeating -- two numbers that are this loop's, cairn/chirp-engine.md),
+    so it is measured: over the ramps of ``chirp`` the part of each range
+    bin's power that differs ramp to ramp, against what the profile says
+    the curve carries (``LOProfile.in_record`` with the loop's noise on,
+    the curve's terms with it off), the difference laid to the quantisation
+    terms over the IF band beyond 15 bins of the tone.
+
+    ``share`` is clipped to 0 ... 1 (``raw`` is what was read, ``stderr``
+    its standard error from the ramps); ``measured`` is False -- and the
+    share 0, every term noise -- when the run is not the cycle-accurate
+    engine's, has fewer than four ramps to compare, or the profile has no
+    breakdown to lay the difference to."""
+    prof = LOProfile.from_config(cfg) if prof is None else prof
+    names = [k for k in PATTERN_TERMS if prof.components and k in prof.components]
+    out = {"share": 0.0, "measured": False, "chirps": 0, "noise": bool(chirp.noise)}
+    if chirp.engine != "event" or not names or chirp.n_chirps < 5 or (chirp.noise and prof.in_record is None):
+        return out
+    spec = ramp_spectra(cfg, chirp) if spec is None else spec
+    m = spec.shape[0]
+    coh = np.abs(spec.mean(axis=0)) ** 2
+    inc = np.mean(np.abs(spec) ** 2, axis=0)
+    i = int(np.argmax(coh))
+    varying = np.maximum(inc - coh, 0.0) * m / (m - 1) / coh[i]                # per ramp, per bin, rel. the peak
+    n, pad = cfg.n_samples, cfg.processing.range_pad
+    df = cfg.rx.adc_fs_hz / n
+    k = np.arange(coh.size)
+    f_bin = np.where(k > coh.size // 2, k - coh.size, k) * df / pad
+    off = f_bin - f_bin[i]
+    use = (np.abs(off) > 15 * df) & (f_bin > 0.5 * df) & (f_bin < cfg.rx.if_bw_hz)
+    if not np.any(use):
+        return out
+    win = range_window(cfg.processing.window_range, n, cfg.n_blank)
+    enbw = enbw_bins(win) * df
+
+    def level(s):
+        p = LOProfile(prof.f_hz, np.maximum(s, 1e-300), prof.carrier_hz, prof.mult, "part", (), None, ())
+        return 10.0 ** (beat_sideband(cfg, RangeCorrelation(p, cfg.tau_s())).sidelobe_dbc(off[use], enbw) / 10.0)
+
+    carried = level(prof.in_record if chirp.noise else sum(prof.components[t] for t in CURVE_TERMS if t in prof.components))
+    quant = level(sum(prof.components[t] for t in names))
+    weight = float(np.sum(quant / carried))
+    raw = float(np.sum(1.0 - varying[use] / carried)) / weight
+    looks = max(float(np.count_nonzero(use)) / correlation_length(win, pad), 1.0)
+    out.update({"share": float(min(max(raw, 0.0), 1.0)), "raw": raw, "measured": True, "chirps": m,
+                "stderr": float(np.count_nonzero(use)) / math.sqrt(looks * (m - 1)) / weight})
+    return out
+
+
+def coherent_spurs(cfg: RadarConfig, chirp: ChirpResult, first: int = 1, n_max: int = 6, floor_db: float = -70.0,
+                   spec: np.ndarray | None = None) -> dict:
     """The chirp's deterministic spurs as a frame sees them: what of the
     LO's error is the same on every ramp.  The ramps' range spectra are
     averaged coherently (the zero-Doppler row of a frame at rest) and
@@ -226,10 +307,8 @@ def coherent_spurs(cfg: RadarConfig, chirp: ChirpResult, first: int = 1, n_max: 
     ramps, and ``limit_dbc``: the median level under which a spur cannot be
     told from the LO's noise in that many ramps."""
     pad = cfg.processing.range_pad
-    ramps = list(range(min(first, chirp.n_chirps - 1), chirp.n_chirps))
-    psi = chirp.phase_err_carrier_rad()
-    spec = np.stack([range_fft(_ramp_beat(cfg, chirp, k, psi)[0], cfg.processing.window_range, pad, cfg.n_blank) for k in ramps])
-    m = len(ramps)
+    spec = ramp_spectra(cfg, chirp, first) if spec is None else spec
+    m = spec.shape[0]
     coh = np.abs(spec.mean(axis=0)) ** 2
     inc = np.mean(np.abs(spec) ** 2, axis=0)
     i = int(np.argmax(coh))
@@ -531,8 +610,10 @@ def cfar_detection(cfg: RadarConfig, res: "StatResult", rc: RangeCorrelation | N
     # the CFAR's training cells are the target's neighbours: its SNR against the noise where it sits
     snr_look = res.angle["snr_look_db"] if k > 1 and res.angle else res.extras["snr_cell_local_db"]
     out = {"snr_look_db": snr_look, "pd_target": float(cfar_pd(snr_look, cf)[0]), "snr_pd90_db": cfar_snr_for_pd(0.9, cf)}
-    rc = RangeCorrelation(LOProfile.from_config(cfg), cfg.tau_s()) if rc is None else rc
+    if rc is None:
+        rc = RangeCorrelation(LOProfile.from_config(cfg).varying((res.extras.get("pattern") or {}).get("share", 0.0)), cfg.tau_s())
     sb = beat_sideband(cfg, rc)
+    on_grid = 10.0 ** (res.extras.get("grid_loss_db", 0.0) / 10.0)        # the LO's noise against the peak the map shows
     if k == 1:
         out["cfar_loss_db"] = out["snr_pd90_db"] - snr_for_pd(0.9, cfg.processing.cfar_pfa)
     rows = []
@@ -541,7 +622,7 @@ def cfar_detection(cfg: RadarConfig, res: "StatResult", rc: RangeCorrelation | N
         # where the map shows it, over the floor where it sits: the target's own floor moved to the ghost's beat,
         # plus the target's LO-noise sideband at the ghost's offset (both relative to the target's peak)
         on_map, shift = lvl + hpf_map_shift_db(cfg, r), hpf_noise_shift_db(cfg, res.budget, r)
-        pn_here = pn_floor_local_cell(cfg, rc, r, sb)
+        pn_here = pn_floor_local_cell(cfg, rc, r, sb) * on_grid
         floor = 10.0 * math.log10(10.0 ** ((shift - snr_look) / 10.0) + pn_here)
         snr = on_map - floor
         rows.append({"offset_m": off, "range_m": r, "level_dbc": lvl, "level_map_dbc": on_map, "floor_dbc": floor,
@@ -604,6 +685,22 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
     fd = cfg.doppler_hz()
     prof = LOProfile.from_config(cfg)
     rc = RangeCorrelation(prof, cfg.tau_s())
+    # the chirp generator's runs come first: how much of the quantisation is a pattern on this ramp -- the same on
+    # every chirp, in the target's own Doppler row, not noise in the others -- is the cycle-accurate run's to say
+    if chirp is None and cfg.lo.engine != "ideal":
+        chirp = ChirpEngine(cfg).run(noise=False, n_chirps=min(3, cfg.chirp.n_chirps))
+    live = live_spec = None
+    pattern = {"share": 0.0, "measured": False, "chirps": 0, "noise": False}
+    if chirp is not None and chirp.engine == "event":
+        # the run that stands for the frame's LO: the loop with its noise on when the LO is the loop itself; under a
+        # noise file the chirp generator runs with its own noise off (the noise is the file's)
+        n_live = min(max(cfg.time_chirps(), 5), 64)
+        live = (chirp if chirp.noise else noisy_chirp(cfg, n_chirps=n_live) if cfg.lo.profile is None
+                else ChirpEngine(cfg).run(noise=False, n_chirps=n_live))
+        live_spec = ramp_spectra(cfg, live)
+        pattern = pattern_share(cfg, live, prof, live_spec)
+    # what differs chirp to chirp: the LO's floor in every cell off the target's own Doppler row
+    rc_cell = RangeCorrelation(prof.varying(pattern["share"]), cfg.tau_s()) if pattern["share"] > 0.0 else rc
     f1, f2 = 1.0 / cfg.chirp.duration_s, cfg.rx.if_bw_hz
     res = StatResult(
         budget=budget, beat_hz=beat, doppler_hz=fd, range_bin=beat / (fs / n), doppler_bin=fd * cfg.chirp.pri_s * cfg.chirp.n_chirps,
@@ -615,7 +712,8 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
                                                  cfg.processing.range_pad, cfg.n_blank) * cfg.range_resolution_m,
         velocity_res_mps=cfg.velocity_resolution_mps,
         window_sidelobe_db=peak_sidelobe_db(cfg.processing.window_range, n, cfg.processing.range_pad, cfg.n_blank),
-        pn_floor=pn_floor_table(cfg, rc=rc), pn_rms_rad=rc.rms_residual_rad(f1, f2), lo_rms_rad=prof.rms_phase_rad(f1, f2))
+        pn_floor=pn_floor_table(cfg, rc=rc, rc_cell=rc_cell), pn_rms_rad=rc.rms_residual_rad(f1, f2),
+        lo_rms_rad=prof.rms_phase_rad(f1, f2))
     sc_r, sc_d = scalloping_loss_db(cfg)
     res.extras["scalloping_range_db"] = sc_r                    # a standing target at the config's range: descriptors
     res.extras["scalloping_doppler_db"] = sc_d
@@ -630,8 +728,16 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
     res.extras["range_map_m"] = moving["range_map_m"]
     res.extras["snr_cell_on_grid_db"] = budget.snr_cell_db - moving["grid_loss_db"]
     # what a map-wide noise estimate sees: the thermal floor plus the LO's
-    # residual noise averaged over the band (outside the target's own lobe)
-    pn_cell = pn_floor_mean_cell(cfg, rc, 25.0 * cfg.range_resolution_m)
+    # residual noise averaged over the band (outside the target's own lobe).
+    # Both against the peak the map shows: the LO's noise does not scallop
+    # or walk with the tone, so against a peak that reads ``grid_loss_db``
+    # low it stands that much higher (until 0.2.47 it was taken against the
+    # tone at full gain and added to a thermal floor taken against the peak)
+    on_grid = 10.0 ** (moving["grid_loss_db"] / 10.0)
+    pn_cell = pn_floor_mean_cell(cfg, rc_cell, 25.0 * cfg.range_resolution_m) * on_grid
+    res.extras["pattern"] = pattern
+    res.extras["pn_cell_pattern_db"] = (10.0 * math.log10(max(pn_cell / on_grid, 1e-300) / max(
+        pn_floor_mean_cell(cfg, rc, 25.0 * cfg.range_resolution_m), 1e-300)) if rc_cell is not rc else 0.0)
     thermal_cell = 10.0 ** (-res.extras["snr_cell_on_grid_db"] / 10.0)
     res.extras["pn_cell_mean_dbc"] = 10.0 * math.log10(max(pn_cell, 1e-300))
     # the beat tone's coherent part is exp(-sigma^2 / 2) of its amplitude: the
@@ -644,20 +750,20 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
     # it over the band, the CFAR sees it where the target is.  Both are kept; without the filter they are one number.
     tilt = hpf_floor_tilt(cfg, budget)
     res.extras["hpf_floor_tilt_db"] = 10.0 * math.log10(tilt)
-    pn_local = pn_floor_local_cell(cfg, rc)
+    pn_local = pn_floor_local_cell(cfg, rc_cell) * on_grid
     res.extras["pn_cell_local_dbc"] = 10.0 * math.log10(max(pn_local, 1e-300))
     res.extras["snr_cell_local_db"] = (-10.0 * math.log10(thermal_cell + pn_local)
                                        + res.extras["pn_carrier_loss_db"])
     res.extras["snr_cell_expected_db"] = (-10.0 * math.log10(thermal_cell * tilt + pn_cell)
                                           + res.extras["pn_carrier_loss_db"])
     detail: dict = {}
-    res.targets = target_rows(cfg, rc, cfg.mimo.n_tx, squeeze, detail)
+    res.targets = target_rows(cfg, rc_cell, cfg.mimo.n_tx, squeeze, detail)
     res.angle = angle_metrics(cfg, budget.snr_cell_db, budget.snr_chirp_db, sc_r)
     res.leakage = leak
     res.extras["leakage_need"] = leakage_need(cfg) if leak is not None else None
     res.cfar = cfar_statistics(cfg)
     # each target under that CFAR with the rest of the table on the map (None: several looks, or beyond the IF band)
-    scene, kept = scene_cfar(cfg, rc, res.targets, detail, res.cfar)
+    scene, kept = scene_cfar(cfg, rc_cell, res.targets, detail, res.cfar)
     for r in res.targets:
         r["cfar"] = None
     for k, i in enumerate(kept):
@@ -672,8 +778,6 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
     res.extras["lo_parked"] = parked_lo(cfg)
     res.extras["range_axis_m"] = range_axis_m(cfg, n)[: n // 2]
     res.extras["velocity_axis_mps"] = velocity_axis_mps(cfg, cfg.chirp.n_chirps)
-    if chirp is None and cfg.lo.engine != "ideal":
-        chirp = ChirpEngine(cfg).run(noise=False, n_chirps=min(3, cfg.chirp.n_chirps))
     if chirp is not None and chirp.engine != "ideal":
         k = chirp.n_chirps - 1
         res.chirp = {**chirp.metrics(k), "engine": chirp.engine, "dp_gain_used": chirp.dp_gain_used,
@@ -700,16 +804,13 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
         # (the noise is the file's): without the subtractive dither nothing is known to dither its TDC and the
         # undithered list stands; with it the frame's coherent spurs are read off the noise-off, dithered ramps
         if chirp.engine == "event" and (chirp.noise or cfg.lo.profile is None or dithered):
-            n_live = min(max(cfg.time_chirps(), 5), 64)
-            live = (chirp if chirp.noise else noisy_chirp(cfg, n_chirps=n_live) if cfg.lo.profile is None
-                    else ChirpEngine(cfg).run(noise=False, n_chirps=n_live))
-            cs = coherent_spurs(cfg, live)
+            cs = coherent_spurs(cfg, live, spec=live_spec)
             res.nonlinearity.update({"ghosts": cs["ghosts"], "ghost_chirps": cs["chirps"], "ghost_limit_dbc": cs["limit_dbc"],
                                      "tdc_jitter_s": cfg.lo_value("tdc_jitter_s")[0], "tdc_res_s": cfg.lo_value("tdc_res_s")[0]})
             if dithered:
                 res.nonlinearity.update({"tdc_dither_lsb": cfg.lo.tdc_dither_lsb, "ghost_noise_on": bool(live.noise)})
         res.extras["nonlinearity_profile"] = (nl["axis_m"], nl["profile_db"])
-    res.cfar.update(cfar_detection(cfg, res, rc))
+    res.cfar.update(cfar_detection(cfg, res, rc_cell))
     res.extras["range_at_pd"] = range_at_pd(cfg, res.cfar)
     # the chirp's occupied band as its LO made it (47 CFR 2.1049, FCC 23-35 para. 62): reported with the check, which
     # still judges the tiers on the commanded sweep -- the wider of the two for a linear sweep (link/occupied.py)

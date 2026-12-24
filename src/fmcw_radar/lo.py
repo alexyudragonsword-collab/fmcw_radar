@@ -84,6 +84,10 @@ def build_adpll(cfg: RadarConfig) -> ADPLL:
 #: TDC read against the nominal DCO period while the ramp holds the DCO off it)
 CURVE_TERMS = ("tdc_quant", "dco_quant", "tdc_dither_gain", "tdc_dither_mod")
 
+#: the profile's terms a ramp can make a pattern of: the two quantisers'.  A linear budget calls them white noise; on
+#: a ramp, as far as nothing dithers them, their error is the same on every chirp (``LOProfile.varying``)
+PATTERN_TERMS = ("tdc_quant", "dco_quant")
+
 
 def dither_freq_dev_rms_hz(cfg: RadarConfig) -> float:
     """The RMS deviation of the DCO from its centre over a ramp, weighted as
@@ -218,6 +222,30 @@ class LOProfile:
         s = np.maximum(self.s_phi - self.in_record, 1e-300)
         return LOProfile(self.f_hz, s, self.carrier_hz, self.mult, f"{self.source}; less the reference-rate record",
                          self.spurs, None, self.notes)
+
+    def varying(self, repeating: float) -> "LOProfile":
+        """The profile less the share ``repeating`` of its quantisation
+        terms (``PATTERN_TERMS``): what of the LO's noise differs from one
+        chirp to the next.
+
+        On a ramp the TDC's input walks the same path on every chirp, so its
+        quantisation error -- white noise in a linear budget -- repeats as
+        far as the loop's noise does not dither it.  What repeats is not
+        noise on a range-Doppler map: it stays in the target's own Doppler
+        row (the ghost targets), and only the rest spreads over the rows.
+        The share comes from the cycle-accurate run
+        (``engine.statistical.pattern_share``), not from this profile."""
+        if not 0.0 <= repeating <= 1.0:
+            raise ValueError(f"the repeating share is a fraction of the quantisation terms, not {repeating!r}")
+        names = [k for k in PATTERN_TERMS if self.components and k in self.components]
+        if repeating == 0.0 or not names:
+            return self
+        gone = repeating * sum(self.components[k] for k in names)
+        comp = {k: (v * (1.0 - repeating) if k in names else v) for k, v in self.components.items()}
+        rec = None if self.in_record is None else np.maximum(self.in_record - gone, 0.0)
+        return LOProfile(self.f_hz, np.maximum(self.s_phi - gone, 1e-300), self.carrier_hz, self.mult,
+                         f"{self.source}; less the {repeating:.2f} of {', '.join(names)} that repeats chirp to chirp",
+                         self.spurs, comp, self.notes, rec)
 
     def above(self, f_split_hz: float) -> "LOProfile":
         """The profile above ``f_split_hz`` only (nothing below it)."""
