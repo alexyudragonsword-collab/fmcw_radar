@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from conftest import SUBARRAY
 
-from fmcw_radar.chirp import ChirpEngine, command_train, noisy_chirp, quadratic_reference
+from fmcw_radar.chirp import ChirpEngine, command_train, noisy_chirp, quadratic_reference, quiet_chirp
 from fmcw_radar.config import RadarConfig, apply_overrides
 from fmcw_radar.engine import run_statistical, run_time
 from fmcw_radar.engine.statistical import beat_sideband, cfar_detection, pattern_share, pn_floor_table, ramp_spectra, rd_cell_pn_offset_db
@@ -255,4 +255,19 @@ def test_the_cfar_node_reads_the_same_floors_asked_on_its_own():
     whole = cfar_detection(cfg, st, RangeCorrelation(LOProfile.from_config(cfg), cfg.tau_s()))
     view = [(a, w) for a, w in zip(alone["ghosts"], whole["ghosts"]) if a["in_view"]]
     assert view and all(1.5 < w["floor_dbc"] - a["floor_dbc"] < 4.0 for a, w in view)          # 0.72 of the quantisation: 3 dB of the floor
+
+
+def test_the_quiet_run_beside_a_noise_file_is_made_once():
+    """Under a noise file the share is read on the frame's ramps with the
+    loop's noise off -- a run the engine did not make before 0.2.47 (three
+    ramps were enough).  It is kept like the noise-on one, so a sweep over
+    such a config makes it once: the same object back, and bit for bit the
+    run made afresh."""
+    cfg = _cfg()
+    a = quiet_chirp(cfg, 9)
+    assert quiet_chirp(cfg, 9) is a and quiet_chirp(apply_overrides(cfg, {"target.range_m": 7.0}), 9) is a
+    fresh = ChirpEngine(cfg).run(noise=False, n_chirps=9)
+    assert not a.noise and a.n_chirps == 9 and np.array_equal(a.f_err_dco_hz, fresh.f_err_dco_hz)
+    assert quiet_chirp(cfg, 8) is not a and quiet_chirp(apply_overrides(cfg, {"lo.tdc_res_s": 5e-12}), 9) is not a
+    assert noisy_chirp(cfg, n_chirps=9) is not a and noisy_chirp(cfg, n_chirps=9).noise
 

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..chirp import ChirpEngine, ChirpResult, noisy_chirp
+from ..chirp import ChirpEngine, ChirpResult, noisy_chirp, quiet_chirp
 from ..config.loader import apply_overrides
 from ..config.schema import C0, RadarConfig
 from ..link.budget import LinkBudget, detection_range_m, link_budget, with_compression
@@ -701,7 +701,7 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
         # noise file the chirp generator runs with its own noise off (the noise is the file's)
         n_live = min(max(cfg.time_chirps(), 5), 64)
         live = (chirp if chirp.noise else noisy_chirp(cfg, n_chirps=n_live) if cfg.lo.profile is None
-                else ChirpEngine(cfg).run(noise=False, n_chirps=n_live))
+                else quiet_chirp(cfg, n_live))
         live_spec = ramp_spectra(cfg, live)
         pattern = pattern_share(cfg, live, prof, live_spec)
     # what differs chirp to chirp: the LO's floor in every cell off the target's own Doppler row
