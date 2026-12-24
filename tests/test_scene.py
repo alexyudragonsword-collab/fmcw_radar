@@ -4,6 +4,7 @@ several scatterers leans on: Doppler offsets are offsets on the map, and
 the LO noise near a tone is the beat sideband with every order in
 (fmcw_radar#55)."""
 
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -231,10 +232,23 @@ def test_the_lo_noise_near_a_tone_is_the_sideband_with_every_order_in():
     shift = MovingTarget(base, 5.0, v_weak).peak()["range_map_m"] - 5.0
     two = apply_overrides(base, {"extra_targets": [{"kind": "custom", "range_m": base.target.range_m + 0.075 - shift,
                                                     "velocity_mps": v_weak, "rcs_dbsm": -40.0}]})
-    car, weak = run_statistical(two).targets
+    st2 = run_statistical(two)
+    car, weak = st2.targets
     assert weak["interference_kind"] == "phase noise" and weak["hpf_db"] == car["hpf_db"] == 0.0
     # the car's skirt there, rel. the car; the weak target's own peak is its level less what its walk costs (0.2.41)
     at_weak = weak["interference_dbc"] + weak["ps_adc_dbm"] - weak["range_walk_loss_db"] - car["ps_adc_dbm"]
     d_beat = (weak["range_map_m"] - car["range_map_m"]) * 2.0 * base.slope_hz_per_s / 299_792_458.0       # where the two read
-    assert at_weak == pytest.approx(float(sb.sidelobe_dbc(d_beat, enbw)) + cell_off, abs=1e-6)
-    assert at_weak - (float(rc.sidelobe_dbc(d_beat, enbw)) + cell_off) > 8.0
+    # half the Doppler band from the car, the weak target sees what of the car's LO noise differs chirp to chirp
+    # (0.2.47): under this LO -- a noise file, the chirp generator's TDC undithered -- 0.87 of the quantisation
+    # repeats and stays in the car's own row.  What is left is the noise beating with itself *and with that
+    # pattern*: 6.2 dB under the whole LO's sideband, where the noise alone would be 15.5 dB under it (the time
+    # engine's frame reads -79.0 dBc per bin two bins out; with the pattern -78.1, the noise alone -87.5)
+    share = st2.extras["pattern"]["share"]
+    assert share == pytest.approx(0.87, abs=0.04) and not st2.extras["pattern"]["noise"]
+    vary = LOProfile.from_config(base).varying(share)
+    sb_v = beat_sideband(base, RangeCorrelation(vary, base.tau_s()))
+    assert at_weak == pytest.approx(float(sb_v.sidelobe_dbc(d_beat, enbw)) + cell_off, abs=1e-6)
+    whole = float(sb.sidelobe_dbc(d_beat, enbw)) + cell_off
+    alone = float(beat_sideband(base, RangeCorrelation(dataclasses.replace(vary, pattern=None), base.tau_s())).sidelobe_dbc(d_beat, enbw)) + cell_off
+    assert whole - 8.0 < at_weak < whole - 4.5 and at_weak - alone > 7.0
+    assert at_weak - (float(rc.sidelobe_dbc(d_beat, enbw)) + cell_off) > 2.0                   # still over the whole LO's first order

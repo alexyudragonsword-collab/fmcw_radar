@@ -335,8 +335,10 @@ def test_ghost_targets_enter_the_false_alarm_account():
     view = [g for g in strong["ghosts"] if g["in_view"]]
     assert len(view) >= 2 and all(g["pd"] > 0.95 for g in view) and strong["ghost_detections_per_frame"] == pytest.approx(len(view), abs=0.2)
     # under a corner reflector the floor where a ghost sits is the reflector's LO-noise sideband, 12 dB over the floor next to it
+    # (what of it differs chirp to chirp, against the peak on the grid: -61.5 and 74.4 until 0.2.47, which counted
+    # the ghosts themselves -- 0.72 of the quantisation without the TDC's jitter -- as noise under them too)
     assert all(g["snr_db"] == pytest.approx(g["level_map_dbc"] - g["floor_dbc"]) and g["level_map_dbc"] == g["level_dbc"] for g in view)
-    assert all(g["floor_dbc"] == pytest.approx(-61.5, abs=0.6) for g in view) and strong["snr_look_db"] == pytest.approx(74.4, abs=0.2)
+    assert all(g["floor_dbc"] == pytest.approx(-63.4, abs=0.8) for g in view) and strong["snr_look_db"] == pytest.approx(75.2, abs=0.3)
     tm = run_time(cfg)                                                    # the same noise-on curve the search read
     d = np.array(tm.cfar_detections)
     strongest = max(view, key=lambda g: g["level_dbc"])

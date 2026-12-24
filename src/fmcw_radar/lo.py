@@ -196,6 +196,7 @@ class LOProfile:
     components: dict | None = None      # name -> rad^2/Hz on f_hz, summing to s_phi
     notes: tuple[str, ...] = ()         # the loop's own analysis notes, verbatim (none for a profile read from a file)
     in_record: np.ndarray | None = None  # rad^2/Hz on f_hz: the part of s_phi the loop's reference-rate record is, joined by straight lines
+    pattern: np.ndarray | None = None    # rad^2/Hz on f_hz: what ``varying`` took out as the same on every chirp (not in s_phi)
 
     def without(self, *names: str) -> "LOProfile":
         """The profile less the named sources (those it does not have are
@@ -234,7 +235,10 @@ class LOProfile:
         noise on a range-Doppler map: it stays in the target's own Doppler
         row (the ghost targets), and only the rest spreads over the rows.
         The share comes from the cycle-accurate run
-        (``engine.statistical.pattern_share``), not from this profile."""
+        (``engine.statistical.pattern_share``), not from this profile.
+
+        What was taken out is kept as ``pattern``: it is still phase on the
+        tone, and the noise beats with it (``RangeCorrelation.beat_sideband``)."""
         if not 0.0 <= repeating <= 1.0:
             raise ValueError(f"the repeating share is a fraction of the quantisation terms, not {repeating!r}")
         names = [k for k in PATTERN_TERMS if self.components and k in self.components]
@@ -245,7 +249,7 @@ class LOProfile:
         rec = None if self.in_record is None else np.maximum(self.in_record - gone, 0.0)
         return LOProfile(self.f_hz, np.maximum(self.s_phi - gone, 1e-300), self.carrier_hz, self.mult,
                          f"{self.source}; less the {repeating:.2f} of {', '.join(names)} that repeats chirp to chirp",
-                         self.spurs, comp, self.notes, rec)
+                         self.spurs, comp, self.notes, rec, gone if self.pattern is None else self.pattern + gone)
 
     def above(self, f_split_hz: float) -> "LOProfile":
         """The profile above ``f_split_hz`` only (nothing below it)."""

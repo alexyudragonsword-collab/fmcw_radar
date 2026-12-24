@@ -80,6 +80,9 @@ def stat_values(s) -> dict:
         out[f"nl.ghost_quiet.{i}"] = f"{dr!r},{lvl!r}"
     if "ghost_limit_dbc" in s.nonlinearity:
         out["nl.ghost_limit_dbc"] = _scalar(s.nonlinearity["ghost_limit_dbc"])
+    if (s.extras.get("pattern") or {}).get("measured"):       # the quantisation's repeating share on this ramp (0.2.47)
+        out["pn.pattern_share"] = _scalar(s.extras["pattern"]["raw"])
+        out["pn.cell_pattern_db"] = _scalar(s.extras["pn_cell_pattern_db"])
     if "nonlinearity_profile" in s.extras:
         out["nl.profile"] = digest(s.extras["nonlinearity_profile"][1])
     for k in ("grid_loss_db", "range_walk_loss_db"):          # the moving target's peak on the grid (0.2.41)
