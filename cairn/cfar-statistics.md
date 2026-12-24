@@ -5,7 +5,7 @@ summary: "距离–多普勒图上的 CA-CFAR 不是教科书那个:窗与零填
 tags: [cfar, pfa, window, zero-padding, correlation, detection]
 contains: [decision, lesson, experience]
 created: "2026-11-10"
-updated: "2026-12-23"
+updated: "2026-12-24"
 related: [mimo-angle, architecture-invariants]
 authoring_mode: ai_generated
 ---
@@ -198,6 +198,8 @@ jcas60 重新 pin 到 0.2.42、用自己的代码照报告的读法重算(六张
   (回退前后鬼目标 SNR 之差 7.85–7.99 dB,原来一律 7.88)。LO 噪声主导的场景动得多:角反射器满功率、32 chirp、TDC 抖动 0,目标每 look 61.9 → 74.4 dB(时域读 75.1),
   视野内鬼目标脚下的底 −61.0 … −61.9 dBc(时域图 −62.8 … −64.2),SNR 21.5 … 25.7 dB(时域 23.6 … 28.1);原来的写法给 22.4 … 25.8,差不多——
   旧的目标 SNR 里用的全图平均相噪底,恰好就是鬼目标脚下的那个底;错的是目标自己的 SNR,不是鬼目标的。开了高通两者才真的分开。两引擎的对照在 `tests/test_map_levels.py`。
+  **更正(0.2.47)**:鬼目标脚下的底也不全对——它是 LO 噪声里随 chirp 变的那部分,而当时用的整份里含着鬼目标自己(量化里逐 chirp 重复的份额)。LO 主导的同一场景:脚下的底 −61.5 → −63.4 dBc(时域图 ±0.4 dB 内),
+  目标每 look 74.4 → 75.2 dB(时域 75.0);`far_target_idle` 的每帧鬼目标 4.49 → 4.62 个。热噪声主导的默认配置不动(每帧个数第 4 位有效数字)。见 `cairn/range-correlation.md`"图上每格的相噪底"。
 - **0.2.37,天线从占位各 10 dBi 换成单元的 3.5 dBi**(`cairn/frontend-sources.md`):EIRP 不变,接收少 6.5 dB,目标又离噪底近了 6.5 dB。默认每 look 43.09 → 36.59 dB(0.2.46 起 36.58;0.2.41 起 36.57:格点损失含目标的距离走动,`cairn/mimo-angle.md` §5「帧内走动」),
   鬼目标电平不变,SNR −3.0 … −0.7 dB(视野内三个 Pd 0.003 / 0.003 / 0.001),**每帧 0.007 个**;dither 1 / 2 / 3 LSB 0.0002 / 0.0005 / 0;32 chirp 0.002;满功率(EIRP 15.5 dBm)0.014;
   `radar_60g_mimo` 0.004,`radar_60g_x10lo` 0.018。示例 00 主瓣外 17 格(期望仍是 10.5 个噪声虚警格),示例 05 四目标帧 89 格。上面各条的"0.18""2.75""1.40 / 0.026"是 10 dBi
