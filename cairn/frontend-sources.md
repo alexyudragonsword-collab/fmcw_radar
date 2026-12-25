@@ -5,7 +5,7 @@ summary: "60 GHz 前端的数从哪来,以及接收机的两级压缩(0.2.9:两�
 tags: [frontend, sources, mmw60_trx, compression, leakage, vendor]
 contains: [decision, lesson, experience]
 created: "2026-11-12"
-updated: "2026-12-24"
+updated: "2026-12-25"
 related: [architecture-invariants, mimo-angle]
 authoring_mode: ai_generated
 ---
@@ -190,6 +190,9 @@ authoring_mode: ai_generated
 - **两引擎的差**(示例 00 的口径,时域读数对统计"格点上的期望"):子阵 +0.05、36 dB +0.06、×10 LO 36 dB **+0.12 dB**(0.2.46 起 +0.11;0.2.40 及以前 +0.03 / +0.04 / +0.10:0.2.41 起期望里的格点损失含 2 m/s 目标一帧的距离走动,期望各低 0.018 dB,时域读数不动)。开泄漏那份时域的最强峰是 0.028 m 的泄漏残余,
   这一行不适用(与 `radar_60g_sensing_leakage` 相同;1 dB 内的对照只在线性 + 高斯下成立)。
   0.2.39 起示例 00 末尾对 A 行那份(`radar_60g_subarray_g36_x10lo`)也印这一行(0.2.47 起 +0.09 dB:时域 42.92、期望 42.83;0.2.46 印 +0.11 dB:时域 42.92、期望 42.82;0.2.41–0.2.45 印 +0.12 dB:时域 42.92、期望 42.81;0.2.39–0.2.40 印 +0.10 / 42.82),jcas60 从 pin 的提交重新生成后按行读(fmcw_radar#53);`tests/test_engines.py` 守着它在 1 dB 内、期望输出里有这一行。
+- **A 行的数动了,CHANGELOG 要照报告的差异写,不照指纹写(fmcw_radar#72,contains:lesson)**:jcas60 重新 pin 时照本库 CHANGELOG 写预期。0.2.46 那一节对 A 行写了"其余不动",而它的报告里 `phase_noise` 一组 22 个值都动了
+  (`lo_rms_rad` 0.273038 → 0.272903、近端每格底 −0.245 dB),还有一个本库没看到的键(`parked.dither_bins` 0.0889214 → 0.0889791:指纹里没有,报告的文字只印两位)。指纹是 8 chirp 的帧、只记一部分键;
+  下游读的是 `tools/budget_report.py … --json` 的整份。动数的里程碑在两个提交上各出一份 A 行的报告、逐键比,把动了的组写进 CHANGELOG(0.2.47 一节事后补的那一条就是这么出的:46 个值,`mean_cell_dbc` −66.57 → −75.16)。
 - **坑(contains:一个让配置载入失败的互斥)**:第一版让 `nf_from: figure` 与写了 `nf_db` 互斥(载入时拒绝)。页面上开着 `figure` 时敲一个 NF,整份配置载入失败、标签都算不出来——
   `tests/test_nf_figure.py` 的标签断言先红了。改成"写了就是配置自己的、开关让位"(`WHEN` 里声明),与其它字段的规矩一致。
 
