@@ -9,7 +9,8 @@
 - **起因**:mmw60_trx 把 ×10 本振的时钟剖面在 pll_simulator `2699caa` 上重导了(mmw60_trx#108,合在它的 main `4a52a1b`)。jcas60 的对照表要"各行同一个本振文件":B、C、TRN 行读它自己 vendor 的 mmw60_trx,
   A 行读本库的报告,报告读本库 vendor 的这一份——本库不跟,它那边两行就不是同一个文件。
 - **做的**:`vendor/mmw60/data/clock_profiles/pllsim_wu19_x10_60p48g_floor150.yaml` 从 `mmw60_trx@ef0f00c` 换到 `4a52a1b947bdb34980d6cb3ab736b9d6c3586548`(正文逐字,`vendor_check --strict` 34 verbatim);
-  pin 写在四处(`vendor/__init__.py`、CI 的 `vendor-drift` 检出、`tests/test_vendor_check.py`、README)一起换。代码没有改。
+  pin 写在四处(`vendor/__init__.py`、CI 的 `vendor-drift` 检出、`tests/test_vendor_check.py`、README)一起换。代码没有改;`tests/test_lo.py` 里钉着文件电平的一条断言照新文件改了
+  (L(100 kHz / 1 MHz / 4 MHz) −92.1 / −98.6 / −110.3 → −92.3 / −98.8 / −110.5,容差 0.05 dB 不变——全套测试红在这一条上才看到的)。
 - **文件本身动了多少**(本库拿两份文件自己比的,与 jcas60、mmw60_trx 给的一致):510 个频点不变;L(f) 在 1 kHz–100 MHz 差 −0.208 … +0.018 dB(最低一点在 5.6 MHz),100 MHz 以上 ≤ 0.004 dB;
   小数杂散 4 / 8 / 12 / 16 / 20 MHz −43.71 / −52.36 / −58.15 / −61.88 / −66.21 → −42.88 / −51.46 / −57.29 / −61.82 / −65.52 dBc,6.048 GHz 那条 −40 不变;`f0_hz`、`multiply_by`、`f_in_hz`、`floor_dbchz`、`spur_rejection_db` 不变;
   文件头的说明多了五行(L 是单边带、杂散的 dbc 是一个边带)。动它的是 pll_simulator 的三笔(mmw60_trx 查的,本库没有复核)。
