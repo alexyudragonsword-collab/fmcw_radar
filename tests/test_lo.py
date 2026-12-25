@@ -195,7 +195,8 @@ def test_foreign_noise_file_gets_the_chirp_generators_quantisation_once(cfg60):
     prof = LOProfile.from_config(apply_overrides(cfg60, {"lo.profile": x10}))
     live = LOProfile.from_config(cfg60)
     f = np.array([1e5, 1e6, 4e6])
-    assert np.allclose(bare.l_dbc(f), [-92.1, -98.6, -110.3], atol=0.05)          # mmw60_trx's x10 file at 60.48 GHz, read at 60
+    # mmw60_trx's x10 file at 60.48 GHz, read at 60 (its re-export at pll_simulator 2699caa, 0.2.48; -92.1 / -98.6 / -110.3 until then)
+    assert np.allclose(bare.l_dbc(f), [-92.3, -98.8, -110.5], atol=0.05)
     assert set(prof.components) == {"file", "tdc_quant", "dco_quant"} and np.allclose(sum(prof.components.values()), prof.s_phi)
     q = live.components["tdc_quant"] + live.components["dco_quant"]
     # at every offset of the file, above fref / 2 too (the curve joined by straight lines is the held terms there);
@@ -210,7 +211,7 @@ def test_foreign_noise_file_gets_the_chirp_generators_quantisation_once(cfg60):
     assert np.all((prof.components["tdc_quant"] > 0.0)[~below][:20])                    # until 0.2.45: zero above fref / 2
     assert prof.in_record is None
     assert np.allclose(prof.without("tdc_quant", "dco_quant").l_dbc(f), bare.l_dbc(f), atol=1e-6)
-    # the generator's quantisation, not the x10 LO, is the floor in band: -77.5 against the file's -98.6 at 1 MHz
+    # the generator's quantisation, not the x10 LO, is the floor in band: -77.5 against the file's -98.8 at 1 MHz
     # (the 12.2 ps TDC; -85.1 on the 5 ps placeholder before 0.2.12)
     assert float(prof.l_dbc(1e6)) == pytest.approx(-77.5, abs=0.1) and prof.notes and len(prof.spurs) == 6
 
