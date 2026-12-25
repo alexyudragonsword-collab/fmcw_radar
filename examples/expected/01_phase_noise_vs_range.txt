@@ -27,8 +27,8 @@ closed form vs synthesised residual (one-sided PSD, averaged over octave bands):
 the LO: the placeholder ADPLL against mmw60_trx's x10 LO (a 6.048 GHz fractional-N PLL x10, floor -150 dBc/Hz), the target at 5 m:
   LO                                                   | L(100 kHz) | L(1 MHz) | L(4 MHz) | LO RMS [mrad] | residual RMS [mrad] | floor +1 m / +5 m [dBc/bin]
   placeholder 15 GHz ADPLL x4 (its own analysis)       |      -76.8 |    -75.9 |    -88.6 |         319.3 |               83.85 |   -58.4 /  -47.7
-  x10 file alone (lo.engine: ideal)                    |      -92.1 |    -98.6 |   -110.3 |          30.4 |                6.86 |   -76.6 /  -69.9
-  x10 file + the chirp generator's quantisation        |      -77.2 |    -77.5 |    -90.3 |         272.9 |               69.49 |   -59.4 /  -49.4
+  x10 file alone (lo.engine: ideal)                    |      -92.3 |    -98.8 |   -110.5 |          29.7 |                6.71 |   -76.8 /  -70.1
+  x10 file + the chirp generator's quantisation        |      -77.2 |    -77.5 |    -90.3 |         272.8 |               69.48 |   -59.4 /  -49.4
   (in band the generator's 12.2 ps TDC, not the x10 LO, sets the floor: its quantisation is in the chirp curve whatever noise
    file is named, and the file does not know of it -- the profile adds the two terms once; the file's 6 spurs ride on top)
   wrote examples/output/01_phase_noise_vs_range.png

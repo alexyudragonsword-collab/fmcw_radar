@@ -50,7 +50,7 @@ IF / ADC、窗与 CFAR、仿真。77 GHz 车载一档结构相同只换数(`conf
 | `report.py`, `scene.py`, `tools/` | 预算一页(目标可取自外部场景文件,0.2.40)、指纹、vendor 漂移、示例冒烟 / 漂移 | 7 |
 | `vendor/polartx/` | polar_tx@b007e60 的两点调制器、两点校准、嵌套的 pllsim 子树(pll_simulator@5564c64,逐字节校验) | — |
 | `vendor/spec_sources/` | spec_sources@d7b4d1e 的读取器与一张表(`reader.py` + `data/frontend60.yaml`):60 GHz 雷达前端的数从这里读 | 5 |
-| `vendor/mmw60/` | mmw60_trx@ef0f00c 的一个文件:×10 LO 相噪剖面(`configs/radar_60g_x10lo.yaml` 读它) | — |
+| `vendor/mmw60/` | mmw60_trx@4a52a1b 的一个文件:×10 LO 相噪剖面(`configs/radar_60g_x10lo.yaml` 读它) | — |
 | `vendor/arraytx/` | array_tx@e897c15 的阵列几何、波束宽 / 斜视、互耦矩阵三来源、Touchstone 读写(coupling 为改编副本) | — |
 
 ## 默认配置的数(示例 00–04,`examples/expected/` 存全量输出)
@@ -74,8 +74,8 @@ IF / ADC、窗与 CFAR、仿真。77 GHz 车载一档结构相同只换数(`conf
   默认配置是热噪声主导的,每 look SNR 与鬼目标数不动;LO 主导的场景(角反射器、满功率)里两引擎的全图口径 SNR 原来差 −3.1 … +1.9 dB(看谁带 LO 噪声、几个发射机),现在 ≤ 0.21 dB。
   同一轮改的另两处:相噪底对着图上(离格读低了)的峰算;TDM 下一次多普勒 FFT 只有一个发射机分到的 chirp(2 发时每格相噪底原来低 3.0 dB)。
   顺带修的:向 chirp 引擎要的 ramp 比帧多时,多出来的没有指令、读成没有误差的 LO(示例 02 的鬼目标电平因此低 0.2–0.4 dB,4 chirp 以下的帧找不到鬼目标)。
-- 换成 mmw60_trx 的 ×10 LO(`configs/radar_60g_x10lo.yaml`,6 GHz 分数 N PLL ×10):文件本身 L(1 MHz) −98.6 dBc/Hz,但 chirp 仍由本库的两点 ADPLL 生成,
-  它 12.2 ps TDC 的量化留在曲线里,加上后 −77.5;5 m 处残余 69.5 mrad(本库自己的 LO 83.85),+5 m 的底 −49.4 dBc/格(自己的 LO −47.7,文件单独 −69.9)。带内的底是发生器的 TDC,不是 LO(示例 01 末表)。
+- 换成 mmw60_trx 的 ×10 LO(`configs/radar_60g_x10lo.yaml`,6 GHz 分数 N PLL ×10):文件本身 L(1 MHz) −98.8 dBc/Hz(0.2.48 跟到 mmw60_trx 重导的那份;此前 −98.6),但 chirp 仍由本库的两点 ADPLL 生成,
+  它 12.2 ps TDC 的量化留在曲线里,加上后 −77.5;5 m 处残余 69.5 mrad(本库自己的 LO 83.85),+5 m 的底 −49.4 dBc/格(自己的 LO −47.7,文件单独 −70.1)。带内的底是发生器的 TDC,不是 LO(示例 01 末表)。
 - chirp:匹配增益时误差底 1.25 MHz RMS(12.2 ps TDC 经环路;5 ps 时 0.54),ISLR −22.6 dB(5 ps 时 −28.6);5 % 两点失配 → 飞回 200 MHz 阶跃、1.06 µs 建立(到 ±6.2 MHz,量化底变宽了;5 ps 时 1.47 µs 到 ±4.0 MHz)、距离响应 ISLR −23 dB(IF 砖墙之后);
   离线校准两次把失配压到 1e-4 以下,在线校准(飞回后 20 周期的 LMS)四个 chirp 内到 ±0.07 %。event 与 response 在瞬态上逐周期一致(比值 1.02 ± 0.19,量化底 1.24 MHz 压在 40 个周期上;5 ps 时 1.005 ± 0.046);
   误差曲线喂统计引擎与时域引擎的剖面逐点相同;TDC 量化在斜坡上的图样:不抖动(noise=False 的曲线)−10.31 / ±2.81 m 处 −34.1 … −35.5 dBc;

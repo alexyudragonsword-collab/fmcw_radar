@@ -4,6 +4,40 @@
 
 ---
 
+## [0.2.48] — 2026-12-25 — ×10 LO 剖面跟到 mmw60_trx 重导的那份(fmcw_radar#74,jcas60 要的;numbers-move)
+
+- **起因**:mmw60_trx 把 ×10 本振的时钟剖面在 pll_simulator `2699caa` 上重导了(mmw60_trx#108,合在它的 main `4a52a1b`)。jcas60 的对照表要"各行同一个本振文件":B、C、TRN 行读它自己 vendor 的 mmw60_trx,
+  A 行读本库的报告,报告读本库 vendor 的这一份——本库不跟,它那边两行就不是同一个文件。
+- **做的**:`vendor/mmw60/data/clock_profiles/pllsim_wu19_x10_60p48g_floor150.yaml` 从 `mmw60_trx@ef0f00c` 换到 `4a52a1b947bdb34980d6cb3ab736b9d6c3586548`(正文逐字,`vendor_check --strict` 34 verbatim);
+  pin 写在四处(`vendor/__init__.py`、CI 的 `vendor-drift` 检出、`tests/test_vendor_check.py`、README)一起换。代码没有改。
+- **文件本身动了多少**(本库拿两份文件自己比的,与 jcas60、mmw60_trx 给的一致):510 个频点不变;L(f) 在 1 kHz–100 MHz 差 −0.208 … +0.018 dB(最低一点在 5.6 MHz),100 MHz 以上 ≤ 0.004 dB;
+  小数杂散 4 / 8 / 12 / 16 / 20 MHz −43.71 / −52.36 / −58.15 / −61.88 / −66.21 → −42.88 / −51.46 / −57.29 / −61.82 / −65.52 dBc,6.048 GHz 那条 −40 不变;`f0_hz`、`multiply_by`、`f_in_hz`、`floor_dbchz`、`spur_rejection_db` 不变;
+  文件头的说明多了五行(L 是单边带、杂散的 dbc 是一个边带)。动它的是 pll_simulator 的三笔(mmw60_trx 查的,本库没有复核)。
+- **数动了**。指纹 81 / 3890 个值动,全在读这份文件的三份配置里(`radar_60g_x10lo`、`radar_60g_subarray_g36_x10lo`、`…_leakage`:统计 60、时域 18、`pn.residual` 3),没有新键;其余 21 份配置逐位不变。
+- **A 行那份的报告**(`radar_60g_subarray_g36_x10lo`,`9ee8e2f` 对本里程碑,两个提交上各出一份逐键比:54 个值动——`cfar` 26、`phase_noise` 23、`targets[0]` 4、`radar` 1):
+
+  | | 0.2.47 | 0.2.48 |
+  |---|---|---|
+  | `phase_noise.lo_rms_rad` | 0.272903 | 0.272835 |
+  | `phase_noise.residual_rms_rad` | 0.069490 | 0.069475 |
+  | `phase_noise.mean_cell_dbc` | −75.1648 | −75.1776 |
+  | `phase_noise.local_cell_dbc` | −89.3610 | −89.3861 |
+  | `phase_noise.cell_pattern_db` | −8.7311 | −8.7422 |
+  | `floor[].per_cell_dbc` +0.1 / +0.25 / +0.5 / +1 / +2 / +5 m | | −0.015 / −0.021 / −0.026 / −0.023 / −0.013 / −0.013 dB |
+  | `floor[].per_bin_dbc` 同上 | | −0.0035 / −0.0042 / −0.0044 / −0.0034 / −0.0017 / −0.0017 dB |
+  | `cfar.snr_look_db` | 42.834770 | 42.834793 |
+  | `cfar.ghost_detections_per_frame` | 0.421796 | 0.421803 |
+
+  `phase_noise.pattern`(份额 0.8747 ± 0.0092)与 `parked.dither_bins` 不动(它们读的是 chirp 发生器,不读文件);24 个鬼目标的 `pn_floor_dbc` 各 −0.024 dB 上下;`snr_pd90_*` 只动末位;
+  `radar.lo_source` 的文字里 `commit d67043e11976` → `commit 2699caa1f82a`。示例 00 末行(A 行两引擎对照)不动:+0.09 dB,期望 42.83。另两份:`radar_60g_x10lo` 每 look 26.997696 → 26.997718 dB,`…_leakage` 33.168222 → 33.168246 dB。
+- **示例 01 末表动两行**(期望输出已重建):"x10 file alone" L(100 kHz / 1 MHz / 4 MHz) −92.1 / −98.6 / −110.3 → −92.3 / −98.8 / −110.5 dBc/Hz,LO rms 30.4 → 29.7 mrad,5 m 残余 6.86 → 6.71 mrad,+1 / +5 m 的底 −76.6 / −69.9 → −76.8 / −70.1 dBc/格;
+  "x10 file + the chirp generator's quantisation" LO rms 272.9 → 272.8 mrad、残余 69.49 → 69.48 mrad,其余到所印位数不动。文件自己好了约 0.2 dB,加上发生器的量化之后只剩 0.01 dB 量级——"带内的底是发生器的 TDC,不是 LO"那条结论不变。
+- **杂散高了 0.84 dB 那一项谁读**(jcas60 问的;量过,记在 ROADMAP P2 #8):**统计引擎不读**——把文件里的杂散去掉或抬 20 dB,A 行的每 look SNR、每帧鬼目标、每格相噪底逐位不变;报告里的鬼目标只来自 chirp 发生器自己的逐周期运行。
+  **时域引擎读**,每条杂散每个 chirp 给一个随机相位。5 m 目标上 4 MHz 那条落在 −10 m(拍频 − 4 MHz,复数中频的负距离半边),抬 20 dB 时那几格高 2.2 … 4.3 dB,折回原样约 0.07 dB;全图口径 SNR 看不出来
+  (两个 seed:原样 42.92 / 42.86,去掉 42.91 / 42.83)。所以这次杂散的变化在本库报的任何一个数里都不出现。按铁律 6,文件的杂散出自 pllsim 的线性模型,本库只转述,不背书。
+- **没有核实的**:文档里按 0.1 dB 引的 A 行时域 / 统计对照表(`cairn/range-correlation.md`「图上每格的相噪底」)是 0.2.47 量的,这次统计一侧动 ≤ 0.026 dB,没有重量。jcas60 的六张目标表本库没有,由它重新 pin 时量。
+- 版本 0.2.47 → 0.2.48。没有发版、没有打 tag。
+
 ## [0.2.47] — 2026-12-24 — 图上每格的相噪底:量化在斜坡上逐 chirp 重复的份额不是噪声(ROADMAP P2 #6;numbers-move)
 
 - **起因**:ROADMAP P2 #6——LO 噪声主导的场景(角反射器、满功率、32 chirp)里两引擎的相噪底差 1–2.7 dB,方向取决于谁带 LO 噪声;0.2.31 量出来的,一直没有解释。铁律 3 说两引擎差 < 1 dB,这是它不成立的地方。

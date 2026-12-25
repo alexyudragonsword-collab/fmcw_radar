@@ -49,7 +49,7 @@ Pins
     calls ``build_coupling``),
   - ``touchstone.py`` (the .sNp reader / writer).
 
-* ``mmw60/`` -- mmw60_trx @ ``ef0f00c50c508271abdf1423fde7062ba0a0b92d``
+* ``mmw60/`` -- mmw60_trx @ ``4a52a1b947bdb34980d6cb3ab736b9d6c3586548``
   (its ``main``), one file: its x10 LO phase-noise profile
   ``data/clock_profiles/pllsim_wu19_x10_60p48g_floor150.yaml``, read by
   ``configs/radar_60g_x10lo.yaml`` (a YAML file carries the same attribution
