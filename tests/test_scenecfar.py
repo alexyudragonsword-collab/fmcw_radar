@@ -12,8 +12,10 @@ import pytest
 
 from fmcw_radar.config import apply_overrides, load_config
 from fmcw_radar.engine import run_statistical
-from fmcw_radar.engine.statistical import scene_cfar
+from fmcw_radar.engine.statistical import leakage_squeeze, scene_cfar
 from fmcw_radar.engine.timedomain import run_time
+from fmcw_radar.link.budget import link_budget, with_compression
+from fmcw_radar.phase_noise import RangeCorrelation
 from fmcw_radar.processing.cfarstats import cfar_form_2d, cfar_pd, cfar_statistics, cfar_statistics_2d, tone_response, training_mask
 from fmcw_radar.processing.scenecfar import PHASE_DRAWS, PHASE_DRAWS_MAX, PHASE_SE_TARGET, block_se, phase_sets
 from fmcw_radar.processing.windows import window
@@ -287,3 +289,43 @@ def test_the_report_carries_the_table_and_says_what_the_skirt_column_is(base):
     assert "### The map's CA-CFAR with the whole table on it" in md and "| never |" in md
     assert "an envelope" in md and "not a detection verdict" in md and "†" not in md              # the old table: a ceiling of 1
     assert "The map's CA-CFAR with the whole table" not in to_markdown(build(base))      # one target: the CFAR node already says it
+
+
+SECOND = [{"kind": "human", "range_m": 9.9, "velocity_mps": -1.0}, {"kind": "custom", "range_m": 5.42, "velocity_mps": 2.0, "rcs_dbsm": -20.0}]
+
+
+@pytest.mark.parametrize("config, overrides", [
+    ("radar_60g_subarray_g36_x10lo.yaml", {**PRIMARY_NOW, "extra_targets": WALL_NOW}),      # jcas60's wall: a noise file, 0.87 a pattern
+    ("radar_60g_sensing.yaml", {"extra_targets": SECOND, "chirp.n_chirps": 32}),            # the loop's own noise, 0.47
+    ("radar_60g_sensing_leakage.yaml", {"extra_targets": SECOND, "chirp.n_chirps": 32}),    # the leakage compresses the receiver
+])
+def test_asked_on_its_own_it_is_the_reports_table(config, overrides):
+    """``scene_cfar(cfg)`` with nothing handed in is what the report puts in
+    ``targets[].cfar``, value for value (fmcw_radar#76): one LO spectrum
+    (``frame_lo``'s varying part) and one receiver (the leakage's
+    compression).  Until 0.2.49 it built the whole LO's and an uncompressed
+    receiver -- 0.21 dB of SNR on the second table here, 0.65 dB on the
+    third -- so a caller counting frames at its SNR was not counting at the
+    report's."""
+    cfg = load_config(REPO / "configs" / config, overrides)
+    st = run_statistical(cfg)
+    scene, kept = scene_cfar(cfg)
+    assert st.extras["pattern"]["share"] > 0.4 and len(kept) == len(cfg.targets)
+    for k, i in enumerate(kept):
+        assert scene.row(k) == st.targets[i]["cfar"]
+    # and the whole LO, handed in, is not the same table: the test would pass on nothing if the two were equal anyway
+    whole, _ = scene_cfar(cfg, RangeCorrelation.from_config(cfg))
+    assert max(abs(whole.row(k)["snr_db"] - scene.row(k)["snr_db"]) for k in range(len(kept))) > 5e-4
+
+
+def test_the_uncompressed_receiver_is_still_there_to_ask_for():
+    cfg = load_config(REPO / "configs" / "radar_60g_sensing_leakage.yaml", {"extra_targets": SECOND, "chirp.n_chirps": 32})
+    squeeze = leakage_squeeze(cfg)
+    assert squeeze[0] < squeeze[1] < 0.0 and leakage_squeeze(load_config(REPO / "configs" / "radar_60g_sensing.yaml")) == (0.0, 0.0)
+    scene, _ = scene_cfar(cfg)
+    bare, _ = scene_cfar(cfg, squeeze=(0.0, 0.0))
+    # every echo loses the signal's compression, the thermal noise less and the ADC's quantisation noise nothing:
+    # the cell's SNR falls by what the budget's does, more than the two compressions' difference
+    fall = link_budget(cfg).snr_cell_db - with_compression(link_budget(cfg), *squeeze).snr_cell_db
+    assert fall > squeeze[1] - squeeze[0] > 0.3
+    assert bare.row(0)["snr_db"] - scene.row(0)["snr_db"] == pytest.approx(fall, abs=0.01)
