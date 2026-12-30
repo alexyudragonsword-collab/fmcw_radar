@@ -291,6 +291,55 @@ def pattern_share(cfg: RadarConfig, chirp: ChirpResult, prof: LOProfile | None =
     return out
 
 
+@dataclass(frozen=True)
+class FrameLO:
+    """The LO as one frame's map sees it (``frame_lo``)."""
+    profile: LOProfile
+    rc: RangeCorrelation                  # the whole spectrum at the primary target's round trip: the carrier, the bin's skirt
+    rc_cell: RangeCorrelation             # what differs chirp to chirp: the floor of every cell off the target's Doppler row
+    pattern: dict                         # ``pattern_share``'s reading (share 0 without a cycle-accurate run)
+    chirp: ChirpResult | None             # the run handed in, or the three quiet ramps made here
+    live: ChirpResult | None              # the run that stands for the frame's LO, and its ramps' spectra
+    live_spec: np.ndarray | None
+
+
+def frame_lo(cfg: RadarConfig, chirp: ChirpResult | None = None) -> FrameLO:
+    """The two range correlations every per-cell figure is read from, built
+    in one place: the report (``run_statistical``) and ``scene_cfar`` asked
+    on its own take them from here, so they cannot be two spectra (until
+    0.2.49 ``scene_cfar(cfg)`` alone built the whole LO's, the report the
+    varying part: fmcw_radar#76).
+
+    How much of the quantisation is a pattern on this ramp -- the same on
+    every chirp, in the target's own Doppler row, not noise in the others --
+    is the cycle-accurate run's to say, so the chirp generator runs first."""
+    prof = LOProfile.from_config(cfg)
+    rc = RangeCorrelation(prof, cfg.tau_s())
+    if chirp is None and cfg.lo.engine != "ideal":
+        chirp = ChirpEngine(cfg).run(noise=False, n_chirps=min(3, cfg.chirp.n_chirps))
+    live = live_spec = None
+    pattern = {"share": 0.0, "measured": False, "chirps": 0, "noise": False}
+    if chirp is not None and chirp.engine == "event":
+        # the run that stands for the frame's LO: the loop with its noise on when the LO is the loop itself; under a
+        # noise file the chirp generator runs with its own noise off (the noise is the file's)
+        n_live = min(max(cfg.time_chirps(), 5), 64)
+        live = (chirp if chirp.noise else noisy_chirp(cfg, n_chirps=n_live) if cfg.lo.profile is None
+                else quiet_chirp(cfg, n_live))
+        live_spec = ramp_spectra(cfg, live)
+        pattern = pattern_share(cfg, live, prof, live_spec)
+    # what differs chirp to chirp: the LO's floor in every cell off the target's own Doppler row
+    rc_cell = RangeCorrelation(prof.varying(pattern["share"]), cfg.tau_s()) if pattern["share"] > 0.0 else rc
+    return FrameLO(prof, rc, rc_cell, pattern, chirp, live, live_spec)
+
+
+def leakage_squeeze(cfg: RadarConfig) -> tuple[float, float]:
+    """What the TX leakage's drive of the receiver's compression stages
+    takes from a weak echo and from the thermal noise [dB]: (0, 0) without
+    a leakage path."""
+    leak = leakage_budget(cfg, link_budget(cfg))
+    return (leak.compression_signal_db, leak.compression_noise_db) if leak is not None else (0.0, 0.0)
+
+
 def coherent_spurs(cfg: RadarConfig, chirp: ChirpResult, first: int = 1, n_max: int = 6, floor_db: float = -70.0,
                    spec: np.ndarray | None = None) -> dict:
     """The chirp's deterministic spurs as a frame sees them: what of the
@@ -497,21 +546,26 @@ def target_rows(cfg: RadarConfig, rc: RangeCorrelation, n_tx: int = 1, squeeze: 
 
 
 def scene_cfar(cfg: RadarConfig, rc: RangeCorrelation | None = None, rows: list[dict] | None = None,
-               detail: dict | None = None, stats: dict | None = None, squeeze: tuple[float, float] = (0.0, 0.0)):
+               detail: dict | None = None, stats: dict | None = None, squeeze: tuple[float, float] | None = None):
     """The table of targets under the map's CA-CFAR (``processing.scenecfar.SceneCfar``) and which row each of its
     entries is: ``(scene, row_indices)``, or ``(None, [])`` on a MIMO map (several looks: not done).
 
     Each target's tone is its ADC level less what the LO's residual noise takes out of the carrier at its own round
     trip; the noise in its cell is the thermal floor there, its own LO noise in the neighbouring bins (what
     ``snr_cell_local_db`` has for the primary target) and every other target's LO-noise skirt at its place.  Targets
-    beyond the IF band are not on the map: they are left out, as sources too."""
+    beyond the IF band are not on the map: they are left out, as sources too.
+
+    Asked on its own (``scene_cfar(cfg)``) it is the report's table, row for row: the LO is ``frame_lo``'s varying
+    part (the floor of a cell off the target's Doppler row; the whole LO's until 0.2.49) and the receiver is the one
+    the TX leakage compresses (``leakage_squeeze``; ``squeeze=(0.0, 0.0)`` leaves it out)."""
     import dataclasses
 
     from ..processing.scenecfar import SceneCfar
 
     if cfg.mimo.n_virtual != 1:
         return None, []
-    rc = RangeCorrelation.from_config(cfg) if rc is None else rc
+    rc = frame_lo(cfg).rc_cell if rc is None else rc
+    squeeze = leakage_squeeze(cfg) if squeeze is None else squeeze
     if rows is None:
         detail = {}
         rows = target_rows(cfg, rc, cfg.mimo.n_tx, squeeze, detail)
@@ -682,30 +736,15 @@ def run_statistical(cfg: RadarConfig, chirp: ChirpResult | None = None) -> StatR
     # the TX leakage drives the receiver's compression stages (link/compression.py): a weak echo loses gain
     # and the thermal noise less of its power -- every SNR below is the compressed receiver's
     leak = leakage_budget(cfg, budget)
-    squeeze = (leak.compression_signal_db, leak.compression_noise_db) if leak is not None else (0.0, 0.0)
+    squeeze = (leak.compression_signal_db, leak.compression_noise_db) if leak is not None else (0.0, 0.0)       # leakage_squeeze(cfg)
     budget = with_compression(budget, *squeeze)
     n = cfg.n_samples
     fs = cfg.rx.adc_fs_hz
     beat = cfg.beat_hz()
     fd = cfg.doppler_hz()
-    prof = LOProfile.from_config(cfg)
-    rc = RangeCorrelation(prof, cfg.tau_s())
-    # the chirp generator's runs come first: how much of the quantisation is a pattern on this ramp -- the same on
-    # every chirp, in the target's own Doppler row, not noise in the others -- is the cycle-accurate run's to say
-    if chirp is None and cfg.lo.engine != "ideal":
-        chirp = ChirpEngine(cfg).run(noise=False, n_chirps=min(3, cfg.chirp.n_chirps))
-    live = live_spec = None
-    pattern = {"share": 0.0, "measured": False, "chirps": 0, "noise": False}
-    if chirp is not None and chirp.engine == "event":
-        # the run that stands for the frame's LO: the loop with its noise on when the LO is the loop itself; under a
-        # noise file the chirp generator runs with its own noise off (the noise is the file's)
-        n_live = min(max(cfg.time_chirps(), 5), 64)
-        live = (chirp if chirp.noise else noisy_chirp(cfg, n_chirps=n_live) if cfg.lo.profile is None
-                else quiet_chirp(cfg, n_live))
-        live_spec = ramp_spectra(cfg, live)
-        pattern = pattern_share(cfg, live, prof, live_spec)
-    # what differs chirp to chirp: the LO's floor in every cell off the target's own Doppler row
-    rc_cell = RangeCorrelation(prof.varying(pattern["share"]), cfg.tau_s()) if pattern["share"] > 0.0 else rc
+    # the LO as this frame's map sees it: the whole spectrum, and the part of it that differs chirp to chirp
+    lo = frame_lo(cfg, chirp)
+    prof, rc, rc_cell, pattern, chirp, live, live_spec = lo.profile, lo.rc, lo.rc_cell, lo.pattern, lo.chirp, lo.live, lo.live_spec
     f1, f2 = 1.0 / cfg.chirp.duration_s, cfg.rx.if_bw_hz
     res = StatResult(
         budget=budget, beat_hz=beat, doppler_hz=fd, range_bin=beat / (fs / n), doppler_bin=fd * cfg.chirp.pri_s * cfg.chirp.n_chirps,

@@ -5,7 +5,7 @@ summary: "距离–多普勒图上的 CA-CFAR 不是教科书那个:窗与零填
 tags: [cfar, pfa, window, zero-padding, correlation, detection]
 contains: [decision, lesson, experience]
 created: "2026-11-10"
-updated: "2026-12-24"
+updated: "2026-12-30"
 related: [mimo-angle, architecture-invariants]
 authoring_mode: ai_generated
 ---
@@ -110,6 +110,11 @@ authoring_mode: ai_generated
 ## 目标表上的 CA-CFAR(0.2.42,fmcw_radar#58)
 
 > 代码 `processing/scenecfar.py`(`SceneCfar`)、`cfarstats.cfar_pd_steady`、`engine/statistical.py::scene_cfar`;测试 `tests/test_scenecfar.py`;复现 `python examples/05_multi_target_masking.py`。
+
+- **单独调用就是报告的那张表(0.2.49,fmcw_radar#76;contains:pitfall)**:`scene_cfar(cfg)` 不传参数时,本振读 `frame_lo(cfg).rc_cell`(随 chirp 变的那部分,与报告同一个函数),接收机读 `leakage_squeeze(cfg)`(泄漏的压缩),
+  每一行与报告的 `targets[].cfar` 逐值相同(`tests/test_scenecfar.py::test_asked_on_its_own_it_is_the_reports_table`)。0.2.47–0.2.48 单独调用是整份谱:表自己的 `snr_db` 差 0.001(A 行 + 墙)… 0.21 dB(默认配置、示例 05 的表);
+  0.2.42–0.2.48 单独调用不算泄漏的压缩:`radar_60g_sensing_leakage` 上 0.65 dB。"Pd 0.9 要"只经训练格受影响,差在 1e-6 dB 以下。要旧口径:显式传 `rc=RangeCorrelation.from_config(cfg)` 或 `squeeze=(0.0, 0.0)`。
+  **教训**:一个节点既被报告调用、又能单独调用时,它"不传参数"的默认值就是第二份实现;0.2.47 改报告的口径时只守住了 `cfar_detection`,漏了这一个,是下游量出来的。新加这类节点时,默认值从同一个函数取,并加一条"单独调用 == 报告"的测试。
 
 - **结论**:`cfar_pd` 是一个目标对噪声。表里有别的目标时,被测格和训练格里还有它们的响应——稳态的、复的、各带自己的载波相位。给定一组相位,Pd 是 `cfar_pd_steady(格里的功率, 训练格的平均功率)`,
   两个数都从各目标的无噪声图(`MovingTarget`,含走动、配置自己的窗与零填充)相干相加得到。`cfar_pd(snr)` 就是 `cfar_pd_steady(K·snr, c_w·K·snr)`(测试守着,1e-12)。
